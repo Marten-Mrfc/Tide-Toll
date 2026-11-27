@@ -436,3 +436,30 @@ runs" fails (-4.8 %); the drift is inside the bands, so the constant stays 1.05.
   change in 04ff744, and the clearance commit after it).
 - Trying now: drawn barge lanes scaled up by sqrt(1 + slope^2) where the river runs aslant (two rigid barges then stay
   a beam apart square to the river), less only where it bends.
+
+### Strips (round 5; `tools/boat-strips.sh build/n6/strips-r5 --jpeg-dir=docs/plans/n6/strips/after`, taken 17:18 to
+17:33, before the clearance change)
+Looked at every frame of both sheets, and at wait 4 and wait 12 close at full size.
+- A boat waiting at a post below the drawbridge while villagers cross the lowered leaf: wait 2 to 6 (a barge at post 0,
+  bow up-river, the mooring post at its bow; villagers on the deck above it). Reads as waiting for the bridge and the
+  berth. Wrong: its bow lay under the edge of the drawn deck (the deck model is wider than the leaf's row); hence the
+  wider stop points and post 0 (taken after these strips; not retaken).
+- A boat passing the raised leaf: visit 3 (coming in), visit 12 and wait 12 (going out astern, the leaf up, villagers
+  queued at the bridgehead on the left).
+- Two boats at the landing / a berth turning over: visit 6 to 11 (a barge alongside, loading, then leaving) with a rowboat
+  at post 0 below the bridge in visit 12 and wait 12, clear of the barge passing it. The strips do not show two boats at
+  the two berths at once, nor two boats held at once.
+- Still wrong in the pictures: the waiting barge lies in the middle of a narrow stretch (the posts are on the near bank,
+  but the river there is barely wider than two beams); the white bridge-stake block over the ford row below the bridge
+  (wait 2 to 6) is still there; the crane's net and the sign as before.
+
+### Lanes tried after 17:45 (not kept)
+- Barge lanes scaled up by sqrt(1 + slope^2) where the river runs aslant: game-boats at 60 had **0 overlap frames** but
+  240 bank frames (a barge's corner 0.05 into the near bank at the gate, y 97, where the river runs at about 36
+  degrees). Clamping a barge's lane off the banks over its length then broke `BoatCourseTests` (boat 32, 23 cells behind:
+  the clamp throws the lane about where the recorded river's edges jump). Both reverted; the committed lanes are those
+  of commit c13c838.
+
+### Note on the lock
+At 18:04 my run took the heavy-run lock; when it ended, `rmdir` found it already gone (someone else removed it while my
+run held it). I removed no one's lock.
