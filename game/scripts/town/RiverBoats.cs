@@ -240,7 +240,8 @@ public partial class RiverBoats : Node3D
                     ((fj.OutProgress > 0 && fj.OutProgress < 1 && fi.Y - fj.Y < gap + 3.0) || (fj.Berth == fi.Berth && fi.Berth >= 0 && fi.Y - fj.Y < gap + 10.0)))
                     fi.Cap = fi.SAlong;
                 // D: i is coming up behind j in the same water (j slower, holding, or lying ahead): i keeps a length off.
-                if (fi.OutAt < 0 && fi.Speed > 0.01 && fj.Y < fi.Y && fi.Y - fj.Y < (fi.Length + fj.Length) / 2 + 0.8 &&
+                // (also once it has stopped: else it creeps on a little each frame)
+                if (fi.OutAt < 0 && fj.Y < fi.Y && fi.Y - fj.Y < (fi.Length + fj.Length) / 2 + 0.8 &&
                     Math.Abs(fi.X - fj.X) < fi.Beam + fj.Beam + 0.15)
                     fi.HardCap = fi.SAlong;
                 // B: i lies at the quay or a post and is to leave; j is coming in through the reach where boats lie (the
