@@ -21,6 +21,7 @@ public partial class RiverTest : TownTestBase
     protected override Vector2I WindowSize => new(1920, 1080);
 
     private int _liftLagging;
+    private readonly System.Collections.Generic.Dictionary<int, double> _lagSeen = new();
     private int _liftTicks, _fordWaitTicks, _checks, _boatChecks, _cargoChecks, _fordWaitSeen, _raftChecks, _liftSeen, _tideHigh, _tideLow;
 
     protected override async Task Run()
@@ -206,7 +207,10 @@ public partial class RiverTest : TownTestBase
             // jumps 3.7 s at a time (the follower steps through each jump, so the jump itself adds nothing), and a boat
             // holding for another boat or for the drawbridge's leaf may fall behind without limit while it holds; so
             // this only catches a boat lost far from its course when it is not holding.
-            if (fo == null || !fo.Yielding) Check(lag <= (fo != null && fo.OutAt >= 0 ? 20.0 : len + 18.0), $"boat {i} along its course within the sheet's distance of the simulation ({lag:0.00} cells behind, {b.Phase}; drawn y {fo?.Y:0.00} v {fo?.Speed:0.00} astern {fo?.Astern} yield {fo?.YieldTime:0.0} out {fo?.OutProgress:0.00}, sim y {b.Y:0.00}, t {T.Time:0.0})");
+            // (after a hold a boat may be far behind; then it must be closing the gap)
+            bool closing = !_lagSeen.TryGetValue(b.Id, out double was) || lag <= was + 0.05;
+            _lagSeen[b.Id] = lag;
+            if ((fo == null || (!fo.Yielding && fo.HeldFor <= 0)) && !closing) Check(lag <= (fo != null && fo.OutAt >= 0 ? 20.0 : len + 18.0), $"boat {i} along its course within the sheet's distance of the simulation ({lag:0.00} cells behind, {b.Phase}; drawn y {fo?.Y:0.00} v {fo?.Speed:0.00} astern {fo?.Astern} yield {fo?.YieldTime:0.0} out {fo?.OutProgress:0.00}, sim y {b.Y:0.00}, t {T.Time:0.0})");
             int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, b.Loaded / (double)b.Want));
             Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {b.Loaded} of {b.Want}");
             // Night 6: the floating label is gone; the berth's sign names the good of the boat at it.

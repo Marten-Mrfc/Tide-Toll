@@ -40,6 +40,8 @@ public sealed class BoatFollower
     /// <summary>Whether it gave way in its last step (held back by <see cref="Cap"/>).</summary>
     public bool Yielding;
     public double YieldTime;
+    /// <summary>How long it has held lately (any hold; counts down at half speed once it goes on).</summary>
+    public double HeldFor;
     /// <summary>Like <see cref="Cap"/>, for keeping clear of a boat ahead: never given up after MaxYield.</summary>
     public double HardCap = double.MaxValue;
     public const double MaxYield = 5.0;
@@ -235,6 +237,7 @@ public sealed class BoatFollower
             Yielding = true;
             brake = true;
         }
+        HeldFor = brake ? HeldFor + dt : Math.Max(0, HeldFor - dt * 0.5);
         tgt = Math.Max(tgt, SAlong);
         double e = tgt - SAlong;
         P.Point(SAlong, out _, out _, out _, out double vcap);

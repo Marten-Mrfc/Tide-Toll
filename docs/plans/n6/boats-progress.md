@@ -212,3 +212,12 @@ At 14:38 a command of mine whose first step failed (`mkdir` of the lock: someone
   - A villager on a leaf held up: 7 / 4 / 14 frames.
 - The two 60 fps faults of round 2 (bank 0.02 cells, 2.81 cells behind sailing in) are gone in this run.
 - Two boats held at the drawbridge at once is now met by the watch: that check passes.
+
+### Check results, round 3 (merged claude/prototype-1 at 14:15; under the heavy-run lock)
+- game-build: pass. game-smoke: SMOKE PASS. game-town: TOWN PASS. game-save: SAVE PASS.
+- game-perf: PERF PASS. game-playthrough: PLAY PASS charter=33.9min buys=201. game-layout: LAYOUT PASS. game-work: WORK RATES PASS. game-motion: MOTION RATES PASS.
+- game-ink: ASSET AUDIT PASS (the quay and boats within their ceilings).
+- Simulation tests: 263 passed. Ledger: 506 rows, 0 problems.
+- **game-boats: FAIL** (see "Final game-boats" above). The river is the same at 30, 60 and 120 fps (0.0000 cells over 8956 places). One overlap event, plus a few frames of the leaf and a walker, remain at every rate.
+- **game-river: FAIL** on the coarse along-the-course guard: "boat 0 ... 24.53 cells behind, Arriving; drawn y 97.05, sim y 76.00", with no hold recorded on the boat at that check. Neither "closing the gap since the last check" nor a record of recent holds (`BoatFollower.HeldFor`) exempts it. I have not found the cause.
+- Strips: retaken with commit 69a5955 (`docs/plans/n6/strips/after/`; full size `build/n6/strips-after3/`). I did not look at them frame by frame this round.
