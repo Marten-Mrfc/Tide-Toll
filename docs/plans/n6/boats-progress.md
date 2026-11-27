@@ -523,3 +523,21 @@ toll-only constant moves only that ratio, not the landing's income or the seal.
 
 ### The lock
 From now on no take over 15 minutes; a lock is stale only after 45.
+
+### Results, round 6 (final state, commit after 76fa771)
+- sim.tests: 303 tests, 298 passed, 5 failed: all five are `RigidHullsNeverTouch` (seed 1 cheapest, 3 both, 5 both);
+  every band test passes; `BoatsTakeTurnsAndNeverOverlap` passes on all ten runs; longest wait 13.0 to 28.0 s.
+- game-boats (18:59 to 19:01, under the lock): FAIL at 60 / 30 / 120, the same at every rate ("boats trace: 9226 places
+  compared, largest difference 0.0000 cells, 0 differ"):
+  - overlap 97 / 48 / 193 frames: two barges under way passing each other just below the gate (y 101 to 103, the river
+    aslant): the same case the rigid test finds in the simulation;
+  - bank 10 / 8 / 32 frames: a barge coming up angled 39 degrees across the drawn way to the far side above the gate
+    (corner 0.07 cells into the near bank).
+  - The scene (a boat held below the leaf) is met; distances, leaf, villagers on the leaf, crane, allocation pass.
+- game-river: RIVER PASS.
+- game-playthrough: PLAY PASS charter=33.9min buys=201 paves=24 extends=14 bells=76 clicks=204 keys=102.
+- game-smoke: SMOKE PASS. game-save: SAVE PASS. game-town: TOWN PASS. game-perf: PERF PASS. game-build: 0 warnings,
+  0 errors.
+- Not done: game-layout, game-work, game-people, game-ink, game-motion (queued under the lock at 19:05; the lock was
+  busy until the deadline), the strips (the 18:39 take found no boat with a wait in its 600 s look-ahead; the tool now
+  looks 1500 s ahead but was not run again), the rule for where boats under way may pass outside the reach.
