@@ -188,3 +188,27 @@ The drawn leaf is held up for a drawn boat only while no villager stands on the 
 - Blades at the end of the barge's sweeps.
 - A pennant lying out flat sideways in thatch yellow.
 - Not done: the drawbridge's label on the bridge.
+
+### What the runs said in round 3
+
+**1. Same river at every frame rate: done.** `game-boats` at 60, 30 and 120 fps on the code of commit b180264: "boats trace: 8714 places compared, largest difference 0.0000 cells, 0 differ". The overlaps left are now the same events at every rate (371, 184 and 744 frames are the same 6 s of game). Before this round: 0, 17 and 1388 overlap frames, a different river at each rate.
+
+**The real faults those runs still showed** (the same at every rate):
+- A barge going out astern passes a rowboat slipping its post. Fix after that run: rule G, a boat coming in or slipping its post holds while a boat going out is near or alongside.
+- A boat under the leaf while it was lowered for a walker (35 frames at 60). Fix after that run: the leaf stays up for a boat too close to stop.
+- A villager on a leaf held up (5 frames at 60). Fix: walkers within three cells bring the leaf down in 0.8 s.
+- A boat 8.5 cells behind sailing in, after holding at the gate below the reach (36 frames at 60).
+
+On the round-2 code these checks did not exist or saw a different river at each rate.
+
+### Mistake with the heavy-run lock
+At 14:38 a command of mine whose first step failed (`mkdir` of the lock: someone held it) still ran its last step, `rmdir` of the lock. That removed the holder's lock for a few seconds. I re-created it at 14:38:56, and the holder's run went on. From then on my heavy runs went through one script that waits for the lock with `mkdir` and gives it back only after its own runs.
+
+### Final game-boats (commit 69a5955, with rule J: a boat going out holds while another turns near it)
+- Same river at every rate: "boats trace: 8956 places compared, largest difference 0.0000 cells, 0 differ".
+- **Still FAIL**, the same events at every rate (60 / 30 / 120 fps frames):
+  - Overlap: 745 / 373 / 1491 frames, one event of about 12 s of game. A rowboat coming in stands held in the up lane in the reach, where that lane has moved out past the lying boats, while a barge comes down astern in the down lane: their lanes there are closer than their beams. The rowboat holds (the boat going out has the way), but it holds in the barge's path. The fix this needs: a boat coming up must not enter the reach while a boat may come out (it waits below the gate), or the lanes there must change with who is in them. Not done.
+  - A hull under a lowered leaf: 36 / 18 / 70 frames.
+  - A villager on a leaf held up: 7 / 4 / 14 frames.
+- The two 60 fps faults of round 2 (bank 0.02 cells, 2.81 cells behind sailing in) are gone in this run.
+- Two boats held at the drawbridge at once is now met by the watch: that check passes.
