@@ -146,11 +146,7 @@ def quay_crane():
     P = np.array((0.0, yb, 0.0))
     tip = np.array((5.0, yb + 4.6, 0.0)) - P
     root = np.array((-0.8, yb + 2.6, 0.0)) - P
-    for dz in (-0.18, 0.18):
-        beam(j, root + (0, 0, dz), tip + (0, 0, dz), 0.16, 0.26, WOOD)
-    for u in (0.25, 0.5, 0.75):
-        p = root + (tip - root) * u
-        j.add_box(tuple(p - (0, 0.16, 0)), (0.22, 0.32, 0.5), DARK)
+    beam(j, root, tip, 0.5, 0.3, WOOD)                                   # one solid jib (n6 ink rule: no lattice)
     beam(j, (0, 3.4, 0), tuple(root + (tip - root) * 0.45), 0.16, 0.16, DARK)       # stay from the post to the jib
     j.add_box((-0.9, 2.2 - 0.0, 0), (0.6, 0.55, 0.62), "Concrete")                 # counterweight
     j.add_cylinder((tip[0], tip[1] - 0.22, -0.15), 0.24, 0.3, "Slate roof", segments=7)   # the sheave
@@ -187,12 +183,12 @@ def quay_treadwheel():
         pts = [(sx, R * math.cos(2 * math.pi * k / n), R * math.sin(2 * math.pi * k / n)) for k in range(n)]
         for a, b in zip(pts, pts[1:] + pts[:1]):
             beam(w, a, b, 0.12, 0.16, WOOD, up=(1, 0, 0))
-        for k in range(0, n, 2):
-            beam(w, (sx, 0, 0), pts[k], 0.1, 0.1, DARK, up=(1, 0, 0))
-    for k in range(n):                                                   # the treads across the rims, every other one pale
-        a = 2 * math.pi * (k + 0.5) / n
+        for k in range(0, n, n // 4 + 1):                                # four spokes a side (n6 ink rule: few lines)
+            beam(w, (sx, 0, 0), pts[k], 0.12, 0.12, DARK, up=(1, 0, 0))
+    for k in range(6):                                                   # six treads across the rims, two tones
+        a = 2 * math.pi * (k + 0.5) / 6
         y, z = (R - 0.05) * math.cos(a), (R - 0.05) * math.sin(a)
-        beam(w, (-W / 2, y, z), (W / 2, y, z), 0.14, 0.06, PLANK if k % 2 else "Reed and thatch")
+        beam(w, (-W / 2, y, z), (W / 2, y, z), 0.22, 0.06, PLANK if k % 2 else "Reed and thatch")
     tube(m, (-W / 2 - 0.5, cy, 0), (W / 2 + 0.5, cy, 0), 0.1, "Slate roof", n=6)   # axle
     for sx in (-W / 2 - 0.4, W / 2 + 0.4):                               # A-frames
         beam(m, (sx, 0, -0.9), (sx, cy + 0.1, 0), 0.18, 0.18, DARK)
