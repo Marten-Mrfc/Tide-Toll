@@ -73,7 +73,7 @@ Branch `wt/n6-boats-build`. The sheet is `boats-build-sheet.md`; the design `boa
 `docs/plans/n6/strips/before/boat-visit.jpg`, `boat-wait.jpg` and `.../after/` (full size `build/n6/strips-before/`, `build/n6/strips-after/`; the tool: `tools/boat-strips.sh OUT --jpeg-dir=DIR`). Same town, same boats, same moments.
 
 What I still see wrong in the after strips:
-- The after strips were taken before the last fix ("keep clear of the boat ahead" also once stopped): in the visit's frames 4 and 5 the rowboat lies under a barge where the simulation holds both below the drawbridge. Not retaken.
+- Visit frames 4 and 5: the rowboat lies under a barge where the simulation holds both boats at the same place below the drawbridge. The last give-way fix ("keep a length off the boat ahead", also once stopped) did not change it: a retake with the final code (build/n6/strips-after2/) is frame for frame the same. game-boats does not catch it (its watch has no such moment). This is the most visible fault left.
 - Two barges at once: the river (8 m) is narrower than two barges abreast; a leaving barge passing one waiting at a post comes very close. Barges drop down astern instead of turning; it reads as intended but is not the designed arc.
 - The camera of the normal view is not quite centred on the boat (the tilt), so some frames show the boat off-centre.
 - The sign reads as a white board with the icon at the normal view; the bar is thin there. No tooltip on the sign yet (the words are in the ledger's request).
