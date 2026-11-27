@@ -137,6 +137,15 @@ public partial class BoatStrips : TownTestBase
         Main.Driver.SetPaused(false);
         for (int k = 0; k < m.Length; k++)
         {
+            // A long wait (a boat lying at the quay) is run at once up to four seconds before the moment, then frame by
+            // frame (the drawing settles; the boats' course follows a jump of up to RiverBoats.MaxFollow step by step).
+            if (m[k] - 4.0 - T.Time > 4.0)
+            {
+                Main.Driver.SetPaused(true);
+                int skip = (int)((m[k] - 4.0 - T.Time) * TownRules.TickHz);
+                for (int q = 0; q < skip; q++) T.Step();
+                Main.Driver.SetPaused(false);
+            }
             for (int f = 0; f < 60 * 400 && T.Time < m[k]; f++) await Frames(1);
             var b = T.Boat(s.Slot);
             double from = s.Wait >= 0 ? s.Wait : s.Moor;
