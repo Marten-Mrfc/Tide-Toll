@@ -1,0 +1,101 @@
+using System;
+
+namespace TideToll.Game;
+
+/// <summary>
+/// Night 6 (docs/plans/n6/boats-build-sheet.md, item 1): the river a drawn boat sails on, ported from the prototype
+/// (tools/mockup/boat_course.py). Plain C#, no engine: sim.tests links this file and checks the port against the
+/// prototype's output on the recorded track (docs/plans/n6/mockup/track/). Units are map cells, y grows down-river
+/// (south); the town's (near) bank is the west bank. The simulation's y stays the truth for when and how far up-river a
+/// boat is; this only says where across the river it lies, and where the drawn berths and mooring posts stand.
+/// </summary>
+public sealed class CourseShape
+{
+    public double Smooth = 3.0, UpOff = 0.85, DownOff = 0.95, Pinch = 0.30, PostIn = 0.45, QuayIn = 0.75, SLen = 4.5, Push = 0.45;
+    public double VMax = 3.6, VArc = 1.6, Accel = 2.5, Brake = 4.0, Turn = 100 * Math.PI / 180;
+    /// <summary>The prototype's pinch only spans the mooring posts; the game's also spans the quay (a moored barge).</summary>
+    public bool PinchQuay;
+    /// <summary>Half the drawn hull's beam (cells): the prototype puts every boat's centre at PostIn / QuayIn from the
+    /// water's edge; the game adds half the beam to the quay's face (piles QuayFace into the water) and to the bank.</summary>
+    public bool ByBeam;
+    public double QuayFace = 0.35, Clear = 0.08;
+    /// <summary>The drawn berths a barge's length apart (sheet: about 9 m) about the simulation's two; the posts too.</summary>
+    public double BerthSpread, PostFirst, PostGap;
+
+    /// <summary>The numbers of tools/mockup/boat_course.py, unchanged (the port's test).</summary>
+    public static CourseShape Prototype() => new();
+
+    /// <summary>The game's: the prototype's speeds and lanes, the up lane by the quay and the posts nearer the middle
+    /// (a moored or waiting barge is 1.3 cells across), drawn berths 4.5 cells apart, posts 2.4 cells apart below them.</summary>
+    public static CourseShape Game() => new() { Pinch = -0.10, PinchQuay = true, ByBeam = true, BerthSpread = 4.5, PostFirst = 7.0, PostGap = 2.4, SLen = 4.0 };
+}
+
+public sealed class CourseRiver
+{
+    public readonly CourseShape Shape;
+    public readonly int N;
+    public readonly double[] Mid, West, East, WaitY, BerthY, SimWaitY, SimBerthY;
+    public readonly double LandingRow;
+
+    /// <summary>courseX, west and east water edges per row (west: first water cell; east: one past the last), the
+    /// simulation's berth and waiting rows.</summary>
+    public CourseRiver(CourseShape shape, double[] courseX, double[] west, double[] east, double[] berthY, double[] waitY, int landingRow)
+    {
+        Shape = shape; N = courseX.Length; West = west; East = east; LandingRow = landingRow;
+        SimBerthY = berthY; SimWaitY = waitY;
+        Mid = new double[N];
+        int r = (int)(3 * shape.Smooth);
+        for (int y = 0; y < N; y++)
+        {
+            double s = 0, w = 0;
+            for (int k = -r; k <= r; k++)
+            {
+                int yy = Math.Min(N - 1, Math.Max(0, y + k));
+                double g = Math.Exp(-0.5 * (k / shape.Smooth) * (k / shape.Smooth));
+                s += g * courseX[yy]; w += g;
+            }
+            Mid[y] = s / w;
+        }
+        BerthY = (double[])berthY.Clone(); WaitY = (double[])waitY.Clone();
+        if (shape.BerthSpread > 0)
+        {
+            double c = (berthY[0] + berthY[1]) / 2;
+            BerthY[0] = c - shape.BerthSpread / 2; BerthY[1] = c + shape.BerthSpread / 2;
+            for (int k = 0; k < WaitY.Length; k++) WaitY[k] = landingRow + shape.PostFirst + k * shape.PostGap;
+        }
+    }
+
+    public double At(double[] arr, double y)
+    {
+        double f = Math.Min(N - 1.0, Math.Max(0.0, y - 0.5));
+        int i = (int)f; int j = Math.Min(N - 1, i + 1); double u = f - i;
+        return arr[i] * (1 - u) + arr[j] * u;
+    }
+
+    public double Middle(double y) => At(Mid, y);
+    public double WestAt(double y) => At(West, y);
+    public double EastAt(double y) => At(East, y);
+
+    public static double Smoothstep(double u) { u = Math.Min(1.0, Math.Max(0.0, u)); return u * u * (3 - 2 * u); }
+
+    public double PinchAt(double y)
+    {
+        double a = WaitY[0] - 1.5, b = WaitY[WaitY.Length - 1] + 1.5;
+        if (Shape.PinchQuay) a = BerthY[0] - 1.0;
+        return Smoothstep((y - (a - 2.5)) / 2.5) * (1 - Smoothstep((y - b) / 2.5));
+    }
+
+    public double Up(double y) => Middle(y) - (Shape.UpOff + (Shape.Pinch - Shape.UpOff) * PinchAt(y));
+    public double Down(double y) => Middle(y) + Shape.DownOff;
+
+    public double QuayX(int k, double beam) => WestAt(BerthY[k]) + (Shape.ByBeam ? Shape.QuayFace + beam + Shape.Clear : Shape.QuayIn);
+
+    /// <summary>A post's boat clear of the bank over its whole length (about 2 cells; a barge's 4.25).</summary>
+    public double PostX(int slot, double beam, double len)
+    {
+        double y = WaitY[slot], m = double.MinValue;
+        double half = Shape.ByBeam ? len / 2 : 1.25;
+        for (int d = -5; d <= 5; d++) m = Math.Max(m, WestAt(y + d * half / 5));
+        return m + (Shape.ByBeam ? beam + Shape.Clear : Shape.PostIn);
+    }
+}

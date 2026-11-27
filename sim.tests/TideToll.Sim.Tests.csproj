@@ -28,4 +28,11 @@
     <ProjectReference Include="..\sim\TideToll.Sim.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Night 6: the game's boat course is plain C#; its port is checked here against the prototype (BoatCourseTests). -->
+    <Compile Include="..\game\scripts\town\BoatCourse.cs" Link="Game\BoatCourse.cs" />
+    <Compile Include="..\game\scripts\town\BoatPath.cs" Link="Game\BoatPath.cs" />
+    <Compile Include="..\game\scripts\town\BoatFollower.cs" Link="Game\BoatFollower.cs" />
+  </ItemGroup>
+
 </Project>
