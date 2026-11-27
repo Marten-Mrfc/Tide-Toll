@@ -596,3 +596,38 @@ until the lower one is empty), which changes the landing's pace; or the river is
   over 200 ms ...
 - Round 7's drawing: not changed (the simulation's rule did not hold). sim.tests on round 7: the traffic tests fail as
   above; round 6's state (commit 43b596b) is the last whole one.
+
+## Round 8 (19:26 to 19:31): round 6's rule back, the slim barge; stopped at the static proof
+
+- Round 6's files restored (`git checkout 43b596b -- ...`, a new commit; no history rewritten). Kept from round 7: a boat
+  gives the right of way back the moment it lies at its place.
+- `TownRulesRiver.BoatHalfBeam` barge 0.72 -> 0.5 (beam 1.0 cell); length 4.25.
+- Places where the drawing lies them: a berth at the quay's face (0.35) + beam + 0.14, straight; a post turned along the
+  near bank's chord, 0.14 off it at every row. Lanes off the river's smoothed middle (the drawing's), kept 0.15 off the
+  banks (interpolated edges, +-1 row).
+- `Town.Proof` (static, rigid, 0.1 each side = the drawing's margin): both kinds lying at both berths and the posts a boat
+  can need against both kinds passing in the down lane (the reach's mover); both kinds passing each other in the two
+  lanes on every row below the gate; both kinds in either lane inside the banks on every row.
+
+### The proof's numbers (room each side; 0.10 needed; negative: overlap)
+
+| seed | berth 0 | berth 1 | post 0 | post 1 | passing below the gate (worst row) | smallest overall |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0.10 | 0.10 | 0.10 | 0.10 | -0.30 (row 97.6) | -0.30 passing, row 97.6 |
+| 2 | 0.10 | 0.10 | 0.10 | 0.10 | 0.05 (row 123.5) | -0.01 barge, down lane, in the bank at row 38.5 |
+| 3 | -0.40 | -0.40 | -0.25 | -0.35 | -0.30 (row 120.5) | -0.40 berth 0 |
+| 4 | 0.10 | 0.10 | 0.10 | 0.10 | clear | -0.01 barge, down lane, in the bank at row 54.5 |
+| 5 | 0.10 | -0.10 | 0.10 | -0.15 | -0.55 (row 113.4) | -0.55 passing, row 113.4 |
+| 6 | -0.20 | -0.40 | -0.20 | -0.25 | -0.55 (row 123.4) | -0.55 passing, row 123.4 |
+| 7 | -0.35 | -0.30 | 0.10 | 0.10 | -0.30 (row 120.5) | -0.35 berth 0 |
+| 8 | 0.10 | 0.10 | 0.10 | 0.10 | 0.05 (row 59.5) | 0.05 passing, row 59.5 |
+| 9 | -0.25 | -0.30 | -0.45 | -0.25 | -0.60 (row 109.1) | -0.60 passing, row 109.1 |
+| 10 | -0.45 | -0.05 | 0.10 | -0.15 | -0.40 (row 123.5) | -0.45 berth 0 |
+
+Reading: the berths fail on the seeds whose quay water is 3 cells across (3, 6, 7, 9, 10) by 0.05 to 0.45 although the
+sum fits (0.35 + 1.0 + 0.14 + 1.0 + 0.15 + 0.2 = 2.84 of 3): the reach's mover keeps to the down lane (middle + 0.95,
+or 0.15 off the far bank where that is nearer), not hard against the far bank, and the smoothed middle is not the
+water's middle at the quay. Passing under way fails mostly in the lowest twenty rows of the map (rows 97 to 124), where
+the river runs aslant toward the mouth; the worst -0.60. Two seeds miss only by a barge touching the far bank by 0.01.
+
+Not done in round 8: the drawing (slim barge), sim.tests, game-boats, game-river, strips, bands.

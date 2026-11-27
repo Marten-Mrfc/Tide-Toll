@@ -179,6 +179,7 @@ public sealed partial class Town
     private void SpawnBoat(BoatState b)
     {
         var r = R!; var rp = RiverPlan!;
+        if (!SpawnClear()) return;      // n6 round 5: the boat before it still lies across the river's mouth
         int berth = FreeBerth(), wait = -1;
         if (berth < 0)
         {
@@ -190,10 +191,6 @@ public sealed partial class Town
             }
             if (wait < 0) return;
         }
-        // n6 round 7: it comes only when it can go straight to its place: the place clear of any boat's hull (one going
-        // out may still lie there)
-        var kind = (r.BoatsCome % TownRulesRiver.BargeEvery) == TownRulesRiver.BargeEvery - 1 ? BoatKind.Barge : BoatKind.Rowboat;
-        if (!PlaceFree(berth, wait, kind, -1)) return;
         int id = r.BoatsCome++;
         b.Id = id;
         b.Kind = (id % TownRulesRiver.BargeEvery) == TownRulesRiver.BargeEvery - 1 ? BoatKind.Barge : BoatKind.Rowboat;
@@ -220,7 +217,7 @@ public sealed partial class Town
         b.Berth = berth; b.WaitSlot = wait;
         b.Phase = BoatPhase.Arriving;
         b.Y = Plan.Map.Size + 0.5;
-        b.X = LineAt(rp, b.Y, TownRulesRiver.BoatHalfBeam[(int)b.Kind]);
+        b.X = LaneX(b.Y, false, TownRulesRiver.BoatHalfBeam[1]);
         b.Speed = TownRulesRiver.BoatSpeed;
         b.PrevX = b.X; b.PrevY = b.Y;
         r.NextBoatAt = Time + TownRulesRiver.BoatGap;

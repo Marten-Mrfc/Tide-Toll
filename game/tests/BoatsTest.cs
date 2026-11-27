@@ -116,7 +116,7 @@ public partial class BoatsTest : TownTestBase
         begin.Sum = end.Sum = 0; end.Frames = 0;
         long g0 = GC.GetAllocatedBytesForCurrentThread(); long f0 = _frames;
         if (boats.Course is { } cr)
-            GD.Print($"BOATS GEOMETRY river: rows {cr.N}, landing row {cr.LandingRow}, drawbridge row {cr.Shape.DrawRow}, berths {cr.BerthY[0]:0.00}/{cr.BerthY[1]:0.00}, posts {cr.PostY(0, 2.1):0.00}/{cr.PostY(1, 2.1):0.00}/{cr.PostY(2, 2.1):0.00} (barge {cr.PostY(0, 4.25):0.00}/{cr.PostY(1, 4.25):0.00}/{cr.PostY(2, 4.25):0.00}), sim's stretch where boats lie {T.RiverPlan!.LieTop:0.00}..{T.RiverPlan!.LieBottom:0.00}");
+            GD.Print($"BOATS GEOMETRY river: rows {cr.N}, landing row {cr.LandingRow}, drawbridge row {cr.Shape.DrawRow}, berths {cr.BerthY[0]:0.00}/{cr.BerthY[1]:0.00}, posts {cr.PostY(0, 2.1):0.00}/{cr.PostY(1, 2.1):0.00}/{cr.PostY(2, 2.1):0.00} (barge {cr.PostY(0, 4.25):0.00}/{cr.PostY(1, 4.25):0.00}/{cr.PostY(2, 4.25):0.00}), sim's reach {T.ReachTop:0.00}..{T.ReachGate:0.00}");
         await Watch(150);
         long perFrame = (GC.GetAllocatedBytesForCurrentThread() - g0) / Math.Max(1, _frames - f0);
         long boatBytes = end.Sum / Math.Max(1, end.Frames);
@@ -225,7 +225,7 @@ public partial class BoatsTest : TownTestBase
             {
                 var w = t.Boat(j);
                 // (another boat standing below it at the same time: at a post or at the reach's gate)
-                if (j != i && w.Phase is BoatPhase.Arriving or BoatPhase.Waiting && w.Speed == 0 && w.Y > v.Y && w.Y < T.RiverPlan!.LieBottom + 6) held = true;
+                if (j != i && w.Phase is BoatPhase.Arriving or BoatPhase.Waiting && w.Speed == 0 && w.Y > v.Y && w.Y < T.ReachGate + 6) held = true;
             }
         }
         // Nobody drawn on a raised leaf: a villager on the bridge while the drawn leaf is up beyond the simulation's.
