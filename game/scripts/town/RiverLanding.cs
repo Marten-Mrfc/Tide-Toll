@@ -204,8 +204,18 @@ public partial class RiverLanding : Node3D
     }
 
     /// <summary>A stack for each good a boat at the landing or coming to it wants (and grain, the first good).</summary>
+    private readonly float[] _pulse = new float[6];
+    /// <summary>For tests: deliveries to the landing seen set down on their stack.</summary>
+    public long SetDown { get; private set; }
+
     private void Yard(Town t, float delta)
     {
+        // A villager's delivery to the landing (TownEventKind.LandingDelivery) is set down on its good's stack: the
+        // stack settles under it (a short bump). The villagers' own arc does not reach a river plot (WorkSites knows
+        // only the first age's plots), so the load is seen arriving here, not flying here.
+        var ev = _drv.Events;
+        for (int e = 0; e < ev.Count; e++)
+            if (ev[e].Kind == TownEventKind.LandingDelivery && (int)ev[e].Good >= 0 && (int)ev[e].Good < _pulse.Length) { _pulse[(int)ev[e].Good] = 1f; SetDown++; }
         for (int g = 0; g < _stack.Length; g++)
         {
             var s = _stack[g];
@@ -218,7 +228,9 @@ public partial class RiverLanding : Node3D
             }
             _stackA[g] = Mathf.MoveToward(_stackA[g], want ? 1f : 0f, delta * 1.5f);
             s.Visible = _stackA[g] > 0.01f;
-            s.Scale = Vector3.One * Math.Max(0.01f, 0.8f * _stackA[g]);
+            _pulse[g] = Math.Max(0, _pulse[g] - delta * 4f);
+            float bump = 1f + 0.12f * MathF.Sin(MathF.PI * _pulse[g]);
+            s.Scale = new Vector3(1f, bump, 1f) * Math.Max(0.01f, 0.8f * _stackA[g]);
         }
     }
 

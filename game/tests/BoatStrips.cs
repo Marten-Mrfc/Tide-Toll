@@ -147,14 +147,17 @@ public partial class BoatStrips : TownTestBase
                 Main.Driver.SetPaused(false);
             }
             for (int f = 0; f < 60 * 400 && T.Time < m[k]; f++) await Frames(1);
-            var b = T.Boat(s.Slot);
+            // The boat by its number: a saved and loaded copy (Find) may hold the boats in other slots.
+            int slot = s.Slot;
+            for (int q = 0; q < T.BoatCount; q++) if (T.Boat(q).Id == s.Id) slot = q;
+            var b = T.Boat(slot);
             double from = s.Wait >= 0 ? s.Wait : s.Moor;
             string cap = $"{name} {k + 1}: t{T.Time - from:+0.0;-0.0}s {b.Phase} {b.Kind} {b.Loaded}/{b.Want} {b.Good}";
             System.IO.File.WriteAllText(System.IO.Path.Combine(_dir, "frames", $"boat-{name}-{k:00}.txt"), cap);
             Main.Driver.SetPaused(true);
             Main.Hud.ClearMessagesNow();
             Main.Rig.UserMoved = true;
-            var sh = Main.Boats.Shown(s.Slot);
+            var sh = Main.Boats.Shown(slot);
             var at = new Vector3(sh.X * TownGround.Cell, 0, sh.Y * TownGround.Cell);
             Main.Rig.LookAt(at, WorkStrips.NormalSize, instant: true);
             await Capture($"boat-{name}-normal", k);
