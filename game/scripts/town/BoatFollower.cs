@@ -42,7 +42,6 @@ public sealed class BoatFollower
     public double YieldTime;
     /// <summary>Like <see cref="Cap"/>, for keeping clear of a boat ahead: never given up after MaxYield.</summary>
     public double HardCap = double.MaxValue;
-    private double _stopAt = -1, _freeFor;
     public const double MaxYield = 5.0;
 
     public BoatFollower(CourseRiver r)
@@ -61,6 +60,7 @@ public sealed class BoatFollower
             double y0 = simY;
             for (double y = y0; y < R.N + 1.5; y += StepRows) P.Add(R.Down(y), y, y);
             P.Finish(); _a = 0; _b = P.Count; _hold = false;
+            P.Point(0, out X, out Y, out Heading, out _);
             return;
         }
         if (berth >= 0)
@@ -71,6 +71,9 @@ public sealed class BoatFollower
         _hold = phase is BoatPhase.Moored or BoatPhase.Waiting;
         if (_hold) _a = P.Count - 1;
         P.Finish();
+        // Its place before the first step: the course's start (so nothing is drawn between its last place and here).
+        P.Point(0, out X, out Y, out Heading, out _);
+        Lag = 0;
     }
 
     private void LaneIn(double yEnd, double xEnd, double yFrom, double simEnd, double sLen = -1)
@@ -220,27 +223,18 @@ public sealed class BoatFollower
         double tgt = gone ? P.End : P.Target(_a, _b, simY);
         if (_hold && !gone) tgt = P.S[_b - 1];
         // Giving way lasts at most MaxYield seconds at a time (then it goes on: the other boat has had its chance).
-        Yielding = !gone && Cap < tgt && YieldTime < MaxYield;
+        // (a boat gone from the simulation, sailing out its course, gives way like any other)
+        Yielding = Cap < tgt && YieldTime < MaxYield;
         YieldTime = Yielding ? YieldTime + dt : Math.Max(0, YieldTime - dt * 0.5);
-        // Holding: it brakes to a stop point fixed when the hold began (its stopping distance then), never re-reckoned
-        // (a point always one stopping distance ahead would never slow it).
-        bool hard = !gone && HardCap < tgt;
+        // Holding (giving way, or keeping clear): it brakes as hard as it may (Brake) until it stands; it may not go on.
+        bool hard = HardCap < tgt;
+        bool brake = false;
         if (Yielding || hard)
         {
-            if (_stopAt < 0) _stopAt = SAlong + Speed * Speed / (2 * _k.Brake);
-            tgt = Math.Min(tgt, Math.Max(hard ? HardCap : Cap, _stopAt));
+            tgt = Math.Min(tgt, SAlong + Speed * Speed / (2 * _k.Brake) + 1e-6);
             Yielding = true;
-            _freeFor = 0;
+            brake = true;
         }
-        else
-        {
-            // The stop point is kept a moment after a hold lifts, so a hold that comes and goes from frame to frame
-            // (more often at a higher frame rate) does not let the boat creep on a little each time.
-            _freeFor += dt;
-            if (_freeFor > 0.4) _stopAt = -1;
-        }
-        // Keeping clear of the boat ahead in the same water holds however long it takes.
-
         tgt = Math.Max(tgt, SAlong);
         double e = tgt - SAlong;
         P.Point(SAlong, out _, out _, out _, out double vcap);
@@ -255,7 +249,7 @@ public sealed class BoatFollower
         // Behind by more than most of its length (it gave way, held at the bridge, or dropped down astern) it sails a little
         // faster to catch up: up to CatchUp cells a second more (0.4 a tick at most).
         double boost = _k.ByBeam ? Math.Clamp((Lag - 0.8 * Length) * 0.6, 0, CatchUp) : 0;
-        double vdes = Math.Min(vcap * (1 + boost / _k.VMax), Math.Min(vstop, _k.VMax + boost));
+        double vdes = brake ? 0 : Math.Min(vcap * (1 + boost / _k.VMax), Math.Min(vstop, _k.VMax + boost));
         Speed = vdes > Speed ? Math.Min(vdes, Speed + _k.Accel * dt) : Math.Max(vdes, Speed - _k.Brake * dt);
         SAlong = Math.Min(tgt, SAlong + Speed * dt);
         P.Point(SAlong, out double x, out double y, out double h, out _);

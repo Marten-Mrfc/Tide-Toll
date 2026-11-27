@@ -152,3 +152,39 @@ The review (`docs/plans/n6/boats-review.md` on the main branch): one boat alone 
 - The tooltip on the sign; the white rings (another file); blades on the sweeps; a pennant that shows from above; the drawbridge's label on the bridge.
 - The treadwheel is still 54 percent ink.
 - A villager on the drawn drawbridge leaf when it stays up for a drawn boat would stand on a raised leaf (not seen, not checked).
+
+## Round 3 (14:08 to 15:40): the same boats at every frame rate
+
+### 1. Decisions on the simulation's clock
+- `TownDriver.cs` (shared, smallest change): an event `Stepped`, raised after every simulation step the driver runs (its frame loop and `Advance`).
+- `RiverBoats.cs`: everything that decides or moves a boat now runs in `OnTick`, once per simulation tick, in two fixed steps of 0.05 s, in boat order:
+  - new boats and phase changes, and which waiting place a boat takes;
+  - giving way, holds, and the drawbridge's leaf as drawn (`LeafTick`);
+  - whether a barge's sweeps are shipped (`ShipTick`);
+  - each boat's step along its course toward the simulation's place at that point of the tick.
+  
+  Nothing reads a frame's length or the number of frames. A frame only draws each boat between its last two ticks' places, as the simulation's own places are drawn. Ticks the driver runs without the event (a test's `RunBot`) are followed on the same fixed steps at the next frame, or jumped when longer than 20 s.
+- `game-boats`:
+  - The town is set up paused, so it is the same town at every rate.
+  - The test writes every boat's place each game second (`build/check-logs/boats-trace-FPS.txt`).
+  - `tools/boats-check.sh` compares 30 and 120 with 60: within 0.01 cells and 0.01 rad, and at least 90 percent of the places present.
+- The check's outlines use the drawn (interpolated) bow.
+
+### 2. The two faults at 60 fps
+- Barge in a steep bend: a long hull keeps nearer the middle where the river bends. Its lane offsets are scaled by how straight the river runs there (`CourseRiver.Straight`, down to 0.35 in the steepest bends). Two barges never meet in a bend: one coming up holds (round 2).
+- Sailing in behind: a boat behind by more than 0.8 of its length starts catching up (up to 0.4 cells a second more), not only beyond 2 cells.
+
+### 3. Two boats held at the drawbridge at once
+In the watch as a check that can fail. It counts the simulation's own holds with another boat close behind, and drawn ones: two boats stopped within eight rows below the leaf. The watch is longer (150 s at 1x, then 600 s and 900 s at 4x). The simulation itself never holds two boats at the bridge at once (boats come 15 s apart and a hold lasts a few seconds). So the scene can only come from the drawing: boats holding short of a leaf kept down for a villager on the bridge. I did not build the scene by hand in the test.
+
+### 4. Nobody on a raised leaf
+The drawn leaf is held up for a drawn boat only while no villager stands on the bridge's span, unless a drawn boat is already under it (`RiverBoats.WalkerOnBridge`). Boats coming hold short of a leaf that is not up. `game-boats` fails on any frame with a villager on the bridge while the drawn leaf is up beyond the simulation's, unless a boat is under it.
+
+### 5. Tooltip and rings
+- The sign's tooltip: with the pointer on a berth's sign, a label over it gives the good, how much of how much, the time left, and "Request of <skipper>" (`RiverLanding.SignTip`; the text is rebuilt only when it changes). `game-boats` checks it by forcing the pointer onto each sign.
+- The rings: `TownFeel.Spawn.cs` (`Ripple`, the smallest change): one ring instead of two, smaller (0.6, grow 1.0, was 0.9, grow 1.8), shorter (1.0 s, was 1.8 s), and at most one every 1.2 s, so two never cross.
+
+### 6. Could fix
+- Blades at the end of the barge's sweeps.
+- A pennant lying out flat sideways in thatch yellow.
+- Not done: the drawbridge's label on the bridge.

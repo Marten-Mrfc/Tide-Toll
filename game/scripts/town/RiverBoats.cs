@@ -303,23 +303,26 @@ public partial class RiverBoats : Node3D
         float rate = (float)(TownRules.Dt * 1.2 / Math.Max(0.5, t.LiftSeconds));
         // Nobody is drawn on a raised leaf: with a villager on the bridge (the simulation lets walkers on once its own
         // leaf is down) it is held up only for a drawn boat already under it; boats coming hold short of it meanwhile.
-        bool walker = WalkerOnBridge(t);
+        // A villager coming to the bridge (within three cells of its ends) brings the leaf down in good time (0.8 s), and
+        // boats hold short of it meanwhile.
+        bool walker = WalkerOnBridge(t, 3.0);
         bool keepUp = AtBridge && (!walker || BoatUnderLeaf);
-        _leaf = Math.Max(sim, keepUp ? Mathf.MoveToward(_leaf, 1.2f, rate) : Mathf.MoveToward(_leaf, sim, rate));
+        float down = walker ? (float)(TownRules.Dt * 1.2 / 0.8) : rate;
+        _leaf = Math.Max(sim, keepUp ? Mathf.MoveToward(_leaf, 1.2f, rate) : Mathf.MoveToward(_leaf, sim, down));
         BridgeShown = _leaf;
     }
 
     /// <summary>For tests: whether a villager stands on the drawbridge's span (map cells), and whether a drawn boat is
     /// under the leaf now.</summary>
-    public bool WalkerOnBridge(Town t)
+    public bool WalkerOnBridge(Town t, double margin = 0)
     {
         int dr = _river?.Shape.DrawRow ?? -1;
         if (dr < 0 || !t.CrossingExists(RiverLinkKind.Drawbridge)) return false;
-        double w = _river!.WestAt(dr + 0.5) - 0.3, e = _river.EastAt(dr + 0.5) + 0.3;
+        double w = _river!.WestAt(dr + 0.5) - 0.3 - margin, e = _river.EastAt(dr + 0.5) + 0.3 + margin;
         for (int i = 0; i < t.VillagerCount; i++)
         {
             var v = t.Villager(i);
-            if (v.Y > dr - 0.2 && v.Y < dr + 1.2 && v.X > w && v.X < e) return true;
+            if (v.Y > dr - 0.2 - margin * 0.5 && v.Y < dr + 1.2 + margin * 0.5 && v.X > w && v.X < e) return true;
         }
         return false;
     }
@@ -380,15 +383,21 @@ public partial class RiverBoats : Node3D
                 if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.Berth == fi.Berth && fi.Berth >= 0 && fj.Y < fi.Y + 0.5 && fi.Y - fj.Y < gap + 12.0 &&
                     (fi.Speed < 0.05 || fi.HardCap < double.MaxValue || _held[i]))
                 { fi.HardCap = Math.Min(fi.HardCap, fi.SAlong); held = true; }
-                // D: i is coming up behind j in the same water (j slower, holding, or lying ahead): i keeps a length off.
-                // (also once it has stopped: else it creeps on a little each frame)
                 double stop = (fi.Speed * fi.Speed + fj.Speed * fj.Speed) / (2 * 4.0) + 0.5;
-                if (fi.OutAt < 0 && fj.Y < fi.Y && fi.Y - fj.Y < (fi.Length + fj.Length) / 2 + 0.8 + stop &&
-                    Math.Abs(fi.X - fj.X) < fi.Beam + fj.Beam + 0.15)
+                // H: whatever the way, a boat keeps a length off a boat ahead of it in its own path (by its actual bow and
+                // the way it moves: a barge going out moves astern). Head-on, the one coming in holds (the one going out has
+                // the way); two of a kind, the later in the list holds.
+                if (Ahead(fi, fj, stop) && (!Ahead(fj, fi, stop) || Yields(i, j)))
                     fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
-                // E: i is on its way out and j lies or comes in its path below it (the same water): i keeps a length off.
-                if (fi.OutAt >= 0 && fj.Y > fi.Y && fj.Y - fi.Y < (fi.Length + fj.Length) / 2 + 0.8 + stop &&
-                    Math.Abs(fi.X - fj.X) < fi.Beam + fj.Beam + 0.3)
+                // G: i is coming in (or slipping its post) and j is going out toward it or alongside it in water too narrow
+                // for both (closer across than both beams and 0.6): i holds until j has gone by.
+                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.Y < fi.Y + 0.5 * (fi.Length + fj.Length) && fi.Y - fj.Y < gap + stop + 2.0 &&
+                    Math.Abs(fi.X - fj.X) < fi.Beam + fj.Beam + 0.6)
+                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
+                // I: the reach where boats lie is one lane wide for boats meeting (the lane up moves out past the lying
+                // boats): a boat coming up waits below it while a boat going out is still in it or above it.
+                double gate = _river!.ReachBottom + 3.0;
+                if (fi.OutAt < 0 && !fi.Done && fi.Y > gate && fi.Y - fi.Length / 2 - gate < 1.0 + stop && fj.OutAt >= 0 && fj.Y < gate + fj.Length / 2 + 1.0)
                     fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
                 // F: two barges cannot pass each other in a bend of an 8 m river: one coming up holds while a barge going
                 // down is ahead of it and close (until it has gone by), where the course is straight enough to pass.
@@ -408,6 +417,25 @@ public partial class RiverBoats : Node3D
     }
 
     private bool[] _held = Array.Empty<bool>();
+
+    /// <summary>Whether boat j lies ahead of boat i in i's path: ahead along the way i moves (its bow, or its stern going
+    /// astern), within both half-lengths, 0.8 cells and the stopping distance, and closer across than both beams and 0.3.</summary>
+    private static bool Ahead(BoatFollower fi, BoatFollower fj, double stop)
+    {
+        double ux = Math.Cos(fi.Heading), uy = Math.Sin(fi.Heading);
+        if (fi.Astern && fi.OutAt >= 0) { ux = -ux; uy = -uy; }
+        double dx = fj.X - fi.X, dy = fj.Y - fi.Y;
+        double along = dx * ux + dy * uy, across = Math.Abs(-dx * uy + dy * ux);
+        return along > 0 && along < (fi.Length + fj.Length) / 2 + 0.8 + stop && across < fi.Beam + fj.Beam + 0.3;
+    }
+
+    /// <summary>Head-on: which of two boats holds (i yields to j): the one coming in, else the later in the list.</summary>
+    private bool Yields(int i, int j)
+    {
+        bool iOut = _f[i].OutAt >= 0, jOut = _f[j].OutAt >= 0;
+        if (iOut != jOut) return !iOut;
+        return i > j;
+    }
 
     /// <summary>The waiting place nearest where the simulation lies waiting.</summary>
     private int NearestWait(double y)
