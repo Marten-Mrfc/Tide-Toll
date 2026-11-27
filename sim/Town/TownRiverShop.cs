@@ -139,7 +139,7 @@ public sealed partial class Town
             Id = b.Id, Kind = b.Kind, Phase = b.Phase, Good = b.Good, Want = b.Want, Loaded = b.Loaded,
             Patience = b.Phase is BoatPhase.Moored or BoatPhase.Waiting ? Math.Max(0, b.Patience) : 0,
             PatienceMax = b.Phase == BoatPhase.Waiting ? TownRulesRiver.WaitPatience : TownRulesRiver.BoatPatience[(int)b.Kind],
-            Berth = b.Berth, Request = b.Request, Skipper = TownRulesRiver.SkipperNames[b.Skipper],
+            Berth = b.Berth, WaitSlot = b.WaitSlot, Speed = b.Speed, Request = b.Request, Skipper = TownRulesRiver.SkipperNames[b.Skipper],
             X = b.X, Y = b.Y, PrevX = b.PrevX, PrevY = b.PrevY, Heading = b.Heading,
         };
     }
@@ -287,6 +287,8 @@ public struct BoatView
     public int Want, Loaded;
     public double Patience, PatienceMax;
     public int Berth;
+    public int WaitSlot;             // n6 round 5: the mooring post it goes to or lies at (-1: none)
+    public double Speed;             // cells per second along the river
     public bool Request;
     public string Skipper;
     public double X, Y, PrevX, PrevY, Heading;

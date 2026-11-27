@@ -35,12 +35,10 @@ public partial class BoatsTest : TownTestBase
     private float[] _lastLine = Array.Empty<float>(), _lastPlank = Array.Empty<float>();
     private bool[] _waited = Array.Empty<bool>();
     private double[] _sinceOut = Array.Empty<double>();
-    private double[] _waitFor = Array.Empty<double>(), _shortFor = Array.Empty<double>();
-    private double _worstYield, _worstWait;
+    private double _worstYield;
     private float _lastWheel;
     private readonly System.Collections.Generic.List<string> _trace = new();
     private long _walkerOnLeaf;
-    private bool _walkerWas;
     private long _holds, _twoBarges, _waitWhileMoored, _heldBehind;
     private readonly Vector2[] _ha = new Vector2[6], _hb = new Vector2[6], _hc = new Vector2[6];
     private string _firstFault = "";
@@ -95,7 +93,6 @@ public partial class BoatsTest : TownTestBase
         Main.Driver.SetPaused(false);
         await Frames(30);
         var boats = Main.Boats;
-        RiverBoats.Log = new System.Collections.Generic.List<string>(4096);
         // The trace: every boat's place each second of game time, compared across 30, 60 and 120 fps by boats-check.sh.
         boats.Ticked += () =>
         {
@@ -119,7 +116,7 @@ public partial class BoatsTest : TownTestBase
         begin.Sum = end.Sum = 0; end.Frames = 0;
         long g0 = GC.GetAllocatedBytesForCurrentThread(); long f0 = _frames;
         if (boats.Course is { } cr)
-            GD.Print($"BOATS GEOMETRY river: rows {cr.N}, landing row {cr.LandingRow}, drawbridge row {cr.Shape.DrawRow}, berths {cr.BerthY[0]:0.00}/{cr.BerthY[1]:0.00}, posts {cr.PostY(0, 2.1):0.00}/{cr.PostY(1, 2.1):0.00}/{cr.PostY(2, 2.1):0.00} (barge {cr.PostY(0, 4.25):0.00}/{cr.PostY(1, 4.25):0.00}/{cr.PostY(2, 4.25):0.00}), reach {cr.ReachTop:0.00}..{cr.ReachBottom:0.00}");
+            GD.Print($"BOATS GEOMETRY river: rows {cr.N}, landing row {cr.LandingRow}, drawbridge row {cr.Shape.DrawRow}, berths {cr.BerthY[0]:0.00}/{cr.BerthY[1]:0.00}, posts {cr.PostY(0, 2.1):0.00}/{cr.PostY(1, 2.1):0.00}/{cr.PostY(2, 2.1):0.00} (barge {cr.PostY(0, 4.25):0.00}/{cr.PostY(1, 4.25):0.00}/{cr.PostY(2, 4.25):0.00}), sim's reach {T.ReachTop:0.00}..{T.ReachGate:0.00}");
         await Watch(150);
         long perFrame = (GC.GetAllocatedBytesForCurrentThread() - g0) / Math.Max(1, _frames - f0);
         long boatBytes = end.Sum / Math.Max(1, end.Frames);
@@ -173,13 +170,11 @@ public partial class BoatsTest : TownTestBase
         Soft(perFrame < Perf.AllocGate1x, $"a frame allocates under game-perf's 1x gate ({perFrame} B, gate {Perf.AllocGate1x})");
         Soft(_samples > 1000, $"enough boats sampled ({_samples})");
         System.IO.File.WriteAllLines(ProjectSettings.GlobalizePath("res://../build/check-logs/boats-trace-" + _fps + ".txt"), _trace);
-        if (RiverBoats.Log != null) System.IO.File.WriteAllLines(ProjectSettings.GlobalizePath("res://../build/check-logs/boats-events-" + _fps + ".txt"), RiverBoats.Log);
         Notes.Add("first faults: " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
-        Notes.Add($"longest wait for a right of way {_worstWait:0.0} s, most behind while waiting {_worstYield:0.00} cells");
         Notes.Add($"holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
-        GD.Print($"BOATS SUMMARY longest wait for a right of way {_worstWait:0.0} s, most behind while waiting {_worstYield:0.00} cells; holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
+        GD.Print($"BOATS SUMMARY sail={_worstSail:0.00} turnlag={_worstTurnLag:0.00} post={_worstPost:0.00}; holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
         Check(_soft.Count == 0, string.Join("; ", _soft) + " -- " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
-        Notes.Add($"fps={_fps} frames={_frames} samples={_samples} step={_worstStep:0.000}/tick turn={_worstTurn * 180 / Math.PI:0.0}deg/tick sail={_worstSail:0.00} turnlag={_worstTurnLag:0.00} post={_worstPost:0.00} waitlag={_worstYield:0.00} longestwait={_worstWait:0.0}s across={_worstAcross:0.00} " +
+        Notes.Add($"fps={_fps} frames={_frames} samples={_samples} step={_worstStep:0.000}/tick turn={_worstTurn * 180 / Math.PI:0.0}deg/tick sail={_worstSail:0.00} turnlag={_worstTurnLag:0.00} post={_worstPost:0.00} across={_worstAcross:0.00} " +
                   $"holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges} unseen={land.UnitsUnseen - unseen0} lifts={land.Lifts - lifts0} loads={seen} bytes={perFrame} boatbytes={boatBytes}");
     }
 
@@ -203,7 +198,7 @@ public partial class BoatsTest : TownTestBase
         var t = T; var b = Main.Boats; var c = b.Course;
         if (c == null) return;
         int n = t.BoatCount;
-        if (_last.Length != n) { _last = new Vector2[n]; _lastH = new double[n]; _lastId = new int[n]; _lastLine = new float[n]; _lastPlank = new float[n]; _waited = new bool[n]; _sinceOut = new double[n]; _waitFor = new double[n]; _shortFor = new double[n]; for (int i = 0; i < n; i++) _lastId[i] = -2; }
+        if (_last.Length != n) { _last = new Vector2[n]; _lastH = new double[n]; _lastId = new int[n]; _lastLine = new float[n]; _lastPlank = new float[n]; _waited = new bool[n]; _sinceOut = new double[n]; for (int i = 0; i < n; i++) _lastId[i] = -2; }
         double now = t.Time - TownRules.Dt * (1 - Main.Driver.Alpha);
         double dt = double.IsNaN(_clock) ? 0 : now - _clock;
         _clock = now;
@@ -233,15 +228,13 @@ public partial class BoatsTest : TownTestBase
             var f = b.Follower(i);
             if (f == null || !b.Drawn(i) || f.OutAt >= 0) continue;
             // (round 4: below the drawbridge the second waits at the landing reach's gate, behind the one at the leaf)
-            if (f.Speed < 0.3 && f.Y > t.RiverPlan.DrawRow + 1 && f.Y < c.ReachBottom + 6 && (f.Yielding || Math.Abs(t.Boat(i).Y - hold) < 0.05)) heldDrawn++;
+            if (f.Speed < 0.3 && f.Y > t.RiverPlan.DrawRow + 1 && f.Y < T.ReachGate + 6 && (f.Yielding || Math.Abs(t.Boat(i).Y - hold) < 0.05)) heldDrawn++;
         }
         if (heldDrawn >= 2) _heldBehind++;
         // Nobody drawn on a raised leaf: a villager on the bridge while the drawn leaf is up beyond the simulation's.
         // (round 4: no exemption for a boat under the leaf: villagers have the bridge whenever the simulation lets them on)
-        if (b.WalkerOnBridge(t) && RiverBoats.Log != null && !_walkerWas) RiverBoats.Log.Add($"t {t.Time:0.00} walker on the span, leaf drawn {Main.River.LiftShown:0.00}");
-        _walkerWas = b.WalkerOnBridge(t);
         if (b.WalkerOnBridge(t) && Main.River.LiftShown > t.DrawbridgeAngle + 0.05)
-            Fault(ref _walkerOnLeaf, "walker", $"villager on a leaf drawn {Main.River.LiftShown:0.00} (sim {t.DrawbridgeAngle:0.00}) passage {b.PassageHolder} window {b.SafeWindow:0.00} granted at {b.GrantAt:0.0} window {b.GrantWindow:0.00} clear {b.GrantClear:0.00}; unasked {b.Unasked} {b.LastUnasked}");
+            Fault(ref _walkerOnLeaf, "walker", $"villager on a leaf drawn {Main.River.LiftShown:0.00} (sim {t.DrawbridgeAngle:0.00})");
         if (barges >= 2) _twoBarges++;
         if (waiting > 0 && moored > 0) _waitWhileMoored++;
         if (held) _heldBehind++;   // (also counted from the simulation's own holds)
@@ -277,20 +270,9 @@ public partial class BoatsTest : TownTestBase
                 if (f.OutAt >= 0) _worstTurnLag = Math.Max(_worstTurnLag, f.Lag);
                 else if (_waited[i] && v.Phase == BoatPhase.Arriving) _worstPost = Math.Max(_worstPost, f.Lag);
                 else if (v.Phase == BoatPhase.Arriving) _worstSail = Math.Max(_worstSail, f.Lag);
-                // Round 4: the traffic rule (RiverBoats.Traffic.cs). A boat waiting for a right of way (the landing reach or
-                // the drawbridge's passage, or queued behind one that is) may fall behind without bound, but it stands at its
-                // stop point (never beyond it; stopped once it has had time to brake), and within CatchUpTime after the wait
-                // it is back inside the sheet's bounds. Outside a wait and that time the bounds hold.
-                bool inWait = b.WaitingForRight(i);
-                if (inWait) _worstYield = Math.Max(_worstYield, f.Lag);
-                _waitFor[i] = inWait ? _waitFor[i] + dt : 0;
-                _worstWait = Math.Max(_worstWait, _waitFor[i]);
-                if (inWait && _waitFor[i] > 1.5 && f.SAlong > f.HardCap + 0.02) Fault(ref _far, "wait", $"boat {i} inWait beyond its stop point ({f.SAlong:0.00} > {f.HardCap:0.00})");
-                // (and once it stands, it stands at its stop point: within half a cell of it, not short of it)
-                bool shortNow = inWait && f.Speed < 0.05 && f.HardCap - f.SAlong > 0.5;
-                _shortFor[i] = shortNow ? _shortFor[i] + dt : 0;
-                if (_shortFor[i] > 1.0) Fault(ref _far, "wait", $"boat {i} waiting {f.Lag:0.00} behind, stopped {f.HardCap - f.SAlong:0.00} short of its stop point");
-                double more = b.SinceWait(i) < RiverBoats.CatchUpTime ? 1e9 : 0;
+                // Round 5: the simulation is the only place where a boat waits (TownRiverBoats.cs); the drawn boat follows its
+                // own, so the sheet's bounds hold at every frame with no exemption.
+                const double more = 0;
                 // The turn after leaving: up to six cells behind, caught up within six seconds of the turn's end
                 // (then a boat's length, as sailing).
                 if (f.OutAt >= 0 && f.OutProgress >= 1) _sinceOut[i] += dt; else _sinceOut[i] = 0;
@@ -298,7 +280,7 @@ public partial class BoatsTest : TownTestBase
                 if (turning && f.Lag > 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind in the turn");
                 // (a barge drops down astern, slower through the bends: a cell more)
                 if (f.OutAt >= 0 && !turning && f.Lag > len + (f.Astern ? 1.6 : 0.6) + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing out v {f.Speed:0.00} y {f.Y:0.00} yield {f.Yielding} astern {f.Astern}");
-                if (f.OutAt < 0 && !_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 0.7 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing in (held {f.Yielding}, {f.HeldFor:0.0} s; since wait {b.SinceWait(i):0.0}; y {f.Y:0.00} v {f.Speed:0.00})");
+                if (f.OutAt < 0 && !_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 0.7 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing in (y {f.Y:0.00} v {f.Speed:0.00}, sim y {v.Y:0.00} v {v.Speed:0.00})");
                 if (_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind from its post");
                 // Across: from the river's middle line where the boat is drawn (the simulation's place across the river,
                 // its row-by-row staircase smoothed out; along the river the lag bounds above hold).
@@ -323,7 +305,7 @@ public partial class BoatsTest : TownTestBase
                 int dr = t.RiverPlan!.DrawRow;
                 double lo = 1e9, hi = -1e9;
                 foreach (var p in _ha) { lo = Math.Min(lo, p.Y); hi = Math.Max(hi, p.Y); }
-                if (hi > dr + 0.02 && lo < dr + 1 - 0.02) Fault(ref _bridge, "leaf", $"boat {i} under the leaf drawn {Main.River.LiftShown:0.00} (sim {t.DrawbridgeAngle:0.00}) passage {b.PassageHolder} y {f.Y:0.00} out {f.OutAt >= 0} v {f.Speed:0.00} window {b.SafeWindow:0.00}");
+                if (hi > dr + 0.02 && lo < dr + 1 - 0.02) Fault(ref _bridge, "leaf", $"boat {i} under the leaf drawn {Main.River.LiftShown:0.00} (sim {t.DrawbridgeAngle:0.00}) y {f.Y:0.00} out {f.OutAt >= 0} v {f.Speed:0.00}");
             }
             for (int j = i + 1; j < n; j++)
             {

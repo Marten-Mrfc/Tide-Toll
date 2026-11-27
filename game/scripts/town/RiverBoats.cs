@@ -136,18 +136,22 @@ public partial class RiverBoats : Node3D
         float a = _drv.Alpha;
         // Ticks the driver ran without telling (a test's RunBot, a load): follow them now, on the same fixed steps,
         // with the simulation's places as they are now (or jump there when it is too far).
-        if (t.Tick != _tickSeen)
-        {
-            long missed = t.Tick - _tickSeen;
-            bool jump = _tickSeen < 0 || missed < 0 || missed * TownRules.Dt > MaxFollow;
-            for (int i = 0; i < n; i++) Track(t, i, jump);
-            if (jump) { for (int i = 0; i < n; i++) if (_on[i] && t.Boat(i).Id >= 0 && t.Boat(i).Phase != BoatPhase.Gone) _f[i].Resync(t.Boat(i).Y); }
-            else for (long k = 0; k < missed * StepsPerTick; k++) SubStepAll(t, 1.0);
-            KeepPose(n);
-            _tickSeen = t.Tick;
-        }
+        if (t.Tick != _tickSeen) FollowMissed(t, t.Tick - _tickSeen);
         for (int i = 0; i < n; i++) Draw(t, i, a, (float)delta);
         Landing.Frame(t, (float)delta);
+    }
+
+    /// <summary>Follows ticks the driver ran without telling, on the same fixed steps with the simulation's places as
+    /// they are now, or jumps there when they are too many (or the clock went back: a load).</summary>
+    private void FollowMissed(Town t, long missed, long seen = -1)
+    {
+        int n = t.BoatCount;
+        bool jump = _tickSeen < 0 || missed < 0 || missed * TownRules.Dt > MaxFollow;
+        for (int i = 0; i < n; i++) Track(t, i, jump);
+        if (jump) { for (int i = 0; i < n; i++) if (_on[i] && t.Boat(i).Id >= 0 && t.Boat(i).Phase != BoatPhase.Gone) _f[i].Resync(t.Boat(i).Y); }
+        else for (long k = 0; k < missed * StepsPerTick; k++) SubStepAll(t, 1.0);
+        KeepPose(n);
+        _tickSeen = seen >= 0 ? seen : t.Tick;
     }
 
     /// <summary>The course is built and the arrays sized for this town's boats (a new river or a new count rebuilds).</summary>
@@ -178,7 +182,10 @@ public partial class RiverBoats : Node3D
         var t = _drv.Town;
         if (!RiverReady(t)) return;
         int n = t.BoatCount;
-        if (_tickSeen >= 0 && t.Tick - _tickSeen != 1) { _tickSeen = t.Tick - 1; }
+        // Round 5: ticks run without telling before this one (a test's RunBot, then a frame that steps the town) are
+        // followed first; they were dropped before, and the drawn boat fell a whole jump behind each time (game-river's
+        // boat 24.6 cells behind).
+        if (_tickSeen >= 0 && t.Tick - _tickSeen != 1) FollowMissed(t, t.Tick - 1 - _tickSeen, t.Tick - 1);
         KeepPose(n);
         for (int i = 0; i < n; i++) Track(t, i, _tickSeen < 0);
         if (_tickSeen < 0) { for (int i = 0; i < n; i++) if (_on[i] && t.Boat(i).Phase != BoatPhase.Gone) _f[i].Resync(t.Boat(i).Y); KeepPose(n); }
@@ -200,7 +207,6 @@ public partial class RiverBoats : Node3D
     private void SubStepAll(Town t, double u)
     {
         int n = t.BoatCount;
-        Traffic(t);
         for (int i = 0; i < n; i++)
         {
             var f = _f[i];
@@ -225,25 +231,18 @@ public partial class RiverBoats : Node3D
         {
             bool barge = v.Kind == BoatKind.Barge;
             _barged[i] = barge;
-            int slot = v.Berth < 0 && v.Phase is BoatPhase.Arriving or BoatPhase.Waiting ? GuessSlot(t, i, v) : -1;
+            int slot = v.Berth < 0 && v.Phase is BoatPhase.Arriving or BoatPhase.Waiting ? Math.Max(0, v.WaitSlot) : -1;
             f.Begin(v.Id, barge ? BargeBeam : RowBeam, barge ? BargeLength : RowLength, v.Phase, v.Berth, slot, simY);
             // A boat first seen mid-visit (a loaded town) or long after it came: where its course has it, at once.
             if (simY < t.Plan.Map.Size - 0.5 || jump) f.Resync(simY);
             _seenId[i] = v.Id; _seenPhase[i] = v.Phase;
             ResetLife(i);
-            WaitReset(i);
             _on[i] = true;
             _px[i] = f.X; _py[i] = f.Y; _ph[i] = f.Heading;
         }
         else if (live && v.Phase != _seenPhase[i])
         {
-            if (v.Phase == BoatPhase.Waiting && f.Slot != NearestWait(v.Y))
-            {
-                // The waiting place was guessed wrong: the course in to the right post (seldom; a short move).
-                f.Begin(v.Id, f.Beam, f.Length, BoatPhase.Waiting, -1, NearestWait(v.Y), simY);
-                f.Resync(simY);
-            }
-            else f.Enter(v.Phase, v.Berth);
+            f.Enter(v.Phase, v.Berth);
             _seenPhase[i] = v.Phase;
         }
         if (!live && (!_on[i] || f.Done || f.P.Count == 0 || jump)) { _on[i] = false; _seenId[i] = v.Id; }
@@ -288,34 +287,5 @@ public partial class RiverBoats : Node3D
             bool shipNow = lying || (_barged[i] && (f.Y > _river!.ReachTop - 2 && f.Y < _river.ReachBottom + 4 || NearAbreast(i)));
             _ship[i] = Mathf.MoveToward(_ship[i], shipNow ? 1f : 0f, 1.1f * (float)TownRules.Dt);
         }
-    }
-
-    /// <summary>The waiting place nearest where the simulation lies waiting.</summary>
-    private int NearestWait(double y)
-    {
-        var w = _river!.SimWaitY;
-        int best = 0;
-        for (int k = 1; k < w.Length; k++) if (Math.Abs(w[k] - y) < Math.Abs(w[best] - y)) best = k;
-        return best;
-    }
-
-    /// <summary>The waiting place a boat coming up without a berth is going to: the simulation gives each new one the
-    /// lowest place no other boat is going to or lying at (TownRiver.SpawnBoat); the view does not say, so it is
-    /// worked out the same way from the places the drawn boats hold. Checked when it starts to wait.</summary>
-    private int GuessSlot(Town t, int i, BoatView v)
-    {
-        if (v.Phase == BoatPhase.Waiting) return NearestWait(v.Y);
-        for (int k = 0; k < _river!.SimWaitY.Length; k++)
-        {
-            bool used = false;
-            for (int j = 0; j < _f.Length; j++)
-            {
-                if (j == i || _seenId[j] < 0) continue;
-                var o = t.Boat(j);
-                if (o.Id == _seenId[j] && o.Berth < 0 && o.Phase is BoatPhase.Arriving or BoatPhase.Waiting && _f[j].Slot == k) used = true;
-            }
-            if (!used) return k;
-        }
-        return 0;
     }
 }

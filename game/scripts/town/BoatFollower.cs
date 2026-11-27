@@ -72,7 +72,7 @@ public sealed class BoatFollower
         if (berth >= 0)
             LaneIn(R.BerthY[berth], R.QuayX(berth, beam), Math.Max(simY, R.SimBerthY[berth]), R.SimBerthY[berth]);
         else
-            LaneIn(R.PostY(Math.Max(0, slot), length), R.PostX(Math.Max(0, slot), beam, length), Math.Max(simY, R.SimWaitY[Math.Max(0, slot)]), R.SimWaitY[Math.Max(0, slot)],
+            LaneIn(R.PostY(Math.Max(0, slot), length), R.PostX(Math.Max(0, slot), beam, length), Math.Max(simY, SimPost(Math.Max(0, slot), length)), SimPost(Math.Max(0, slot), length),
                 _k.ByBeam ? _k.SLen * (length > 3 ? 2.4 : 1.6) : _k.SLen);
         _hold = phase is BoatPhase.Moored or BoatPhase.Waiting;
         if (_hold) _a = P.Count - 1;
@@ -102,7 +102,12 @@ public sealed class BoatFollower
     /// <summary>The simulation holds a boat 1.5 rows off the drawbridge's row while it lifts; a hull longer than that
     /// lies this much further off (behind the simulation, never ahead): the course's y stands for a little more of the
     /// simulation's y about the holds (WUp below the bridge coming up, WDown above it going down).</summary>
-    public double BridgeMargin => _k.DrawRow < 0 ? 0 : Math.Max(0, Length / 2 + 0.25 - 1.5);
+    /// (n6 round 5: the simulation now holds a hull clear of the leaf itself: no margin.)
+    public double BridgeMargin => 0;
+
+    /// <summary>The simulation's row of a boat lying at waiting place slot: the game's (round 5) its middle, a half length
+    /// below the post; the prototype's the waiting row itself.</summary>
+    private double SimPost(int slot, double len) => _k.ByBeam ? R.SimWaitY[slot] + len / 2 : R.SimWaitY[slot];
 
     private double WUp(double y)
     {
