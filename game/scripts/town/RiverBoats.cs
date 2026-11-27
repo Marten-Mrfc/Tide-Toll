@@ -395,6 +395,11 @@ public partial class RiverBoats : Node3D
                 if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.Y < fi.Y + 0.5 * (fi.Length + fj.Length) && fi.Y - fj.Y < gap + stop + 2.0 &&
                     Math.Abs(fi.X - fj.X) < fi.Beam + fj.Beam + 0.6)
                     fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
+                // J: i is going out and j is turning (or pushing off) near it: i holds until j's turn is done (a turning
+                // boat lies across the river); two turning at once, the later in the list holds.
+                if (fi.OutAt >= 0 && fj.OutAt >= 0 && fj.OutProgress > 0 && fj.OutProgress < 1 && Math.Abs(fi.Y - fj.Y) < gap + stop &&
+                    (fi.OutProgress >= 1 || fi.OutProgress <= 0 || i > j))
+                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
                 // I: the reach where boats lie is one lane wide for boats meeting (the lane up moves out past the lying
                 // boats): a boat coming up waits below it while a boat going out is still in it or above it.
                 double gate = _river!.ReachBottom + 3.0;
