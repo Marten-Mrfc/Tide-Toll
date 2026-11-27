@@ -193,7 +193,8 @@ public partial class RiverTest : TownTestBase
             // from the simulation may still be drawn sailing off the end of its course (south edge), never one that is not.
             var fo = Main.Boats.Follower(i);
             if (on) Check(Main.Boats.Drawn(i), $"boat {i} drawn when on the river");
-            else Check(!Main.Boats.Drawn(i) || (fo != null && fo.OutAt >= 0 && fo.Y > T.Plan.Map.Size - 8), $"boat {i} drawn only while on the river or sailing off its course's end");
+            // (a drawn boat that held for another or for the drawbridge's leaf may be anywhere on its way out then)
+            else Check(!Main.Boats.Drawn(i) || (fo != null && fo.OutAt >= 0), $"boat {i} drawn only while on the river or sailing out to its course's end");
             if (!on) continue;
             var at = new Vector2((float)(b.PrevX + (b.X - b.PrevX) * a), (float)(b.PrevY + (b.Y - b.PrevY) * a));
             var sh = Main.Boats.Shown(i);

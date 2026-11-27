@@ -96,3 +96,57 @@ At about 11:26 I used `git stash` to build the old drawing for the "before" stri
 
 Merged `claude/prototype-1` (cc72315). `quay-crane`: the jib is one solid beam (no lattice of blocks); `quay-treadwheel`: six treads and four spokes a side. Not measured with `game-ink`, and the quay and boat models are not added to it.
 
+
+## Fix round (after the independent review, 27 November, 13:22 to 14:45)
+
+The review (`docs/plans/n6/boats-review.md` on the main branch): one boat alone reads; with two at the landing boats lay on top of each other and a waiting boat looked stuck in mid-river.
+
+### Must fix
+1. **No two hulls overlap; none under a sweep or a gangplank.** Done for the watch of `game-boats`, with these changes:
+   - The check was blind: its outline was the bare hull, inset at bow and stern, and its watch had no drawbridge (the bot stopped at the crane). Now every hull has 0.1 cells of room round it and a barge's sweeps count while they are out; the watch is a town with the drawbridge built, 150 s at 1x and 600 s at 4x, and it must meet a boat held at the drawbridge (279 frames), a boat waiting while another lies moored, and two barges at once. On the code before this round's fixes the tightened check failed with 146 overlap frames; it then failed at 216, 164, 100, 80, 40, 14, 13 and 7 frames as the fixes went in, and has 0 overlap frames at 60 fps now. **At 30 and 120 fps it still finds overlaps (17 and 1388 frames)**: the give-way decisions are made per frame and do not come out the same at every frame rate. Not solved in this round.
+   - Not met: two boats held at the drawbridge at the same moment. The watch notes it; I could not make the simulation produce it in the watch's time.
+   - Drawing (`RiverBoats.cs` GiveWay, `BoatFollower.cs`):
+     - A boat keeps a length off the boat ahead in the same water, however long, also once stopped. A holding boat brakes to a stop point fixed when the hold began (before, the stop point moved ahead with it each frame, so it never slowed).
+     - A waiting boat stays at its post until a boat leaving the berth it is going to has gone by.
+     - A boat on its way out keeps clear of a boat in its path below.
+     - Two barges never meet head-on: the one coming up holds while a barge going down is close ahead.
+     - A barge ships its sweeps along the hull at the quay, by the posts and when another boat is near abreast.
+     - The gangplank is short (gunwale straight across to the quay's face), taken in at once when the gap is wider than a plank, and only there while the boat lies alongside.
+     - The lane past the lying boats moves further out (Pinch 0.5 cells past the middle), so a boat coming in passes them beside them.
+   - Still seen at 60 fps: a barge going down in a steep bend touches the far bank by 0.02 cells beyond the check's tolerance (24 frames). Moving its lane nearer the middle there brought back two barges overlapping in the bend (25 frames), so I left it.
+2. **A waiting boat lies at a visible mooring post, on a line.** Done: a post (`quay-mooring-post.glb`) at each waiting place on the near bank, the waiting boat's bow at it and a line from the bow to the post's head; the posts stand a barge's length further below the quay (PostFirst 6.8 rows) so a boat at the post is clear of one at the lower berth.
+3. **The quay shows the berths the town has.** Done: one berth's length until "A second berth" is bought, then it grows to two over two seconds; the crane moves to stand between them; the second sign appears with it.
+4. **The ford's stones and the boat.** Done in `RiverLayer.cs` (smallest change, named): no stone where the lanes pass (a gap 2.6 cells wide about the river's middle), and the stones sink under the surface at high water. The pale block a boat crossed in the strips at the drawbridge's row is the staked (not yet built) drawbridge, not stones; and once the bridge stands the drawn leaf now stays up while a drawn boat is at it (it is never lower than the simulation's), and a boat holds short of a leaf that is not fully up (`RiverLayer.cs`, `RiverBoats.cs`).
+
+### Should fix
+5. **Loading only on a boat alongside.** Done: a lift (or a hand carry) starts only for a boat drawn at its berth, stopped, line out; loads the simulation took before then wait; if the boat leaves first they are counted as gone aboard unseen (`UnitsUnseen`, in game-boats' sum). Not done: the hold's cargo still fills when the simulation loads (game-river checks it that way).
+6. **Signs readable at the normal view.** Larger (1.6 times the board, the icon about a metre, the bar the board's full width in the time colour), standing (leaning back 25 degrees) on the deck by each berth. Not done: the tooltip.
+7. **Mooring line visible.** Thicker (1.6 times), from the bow to the bollard; the gangplank short (see 1).
+8. **Treadwheel:** turned to face the camera, on the deck's land side north of the crane's base.
+9. **A low stack per good by each berth**, on the deck, the good its boat wants (the same as the sign); the yard's stacks stay in the plot.
+10. **The white rings:** not done (they are the game's reward ripples in another file).
+
+### Also
+- `game-river`'s along-the-course bound is now said in the test to be a coarse guard (boats holding for another or for the leaf are exempt; game-boats holds the real bounds frame by frame). Its leaf check: the drawn leaf is never lower than the simulation's angle (it was "equal"; it now stays up for a drawn boat).
+- `game-ink` has the quay models and both boats, ceilings a little above what they measure (quay-deck 0.17/0.21, quay-crane 0.43/0.48, quay-treadwheel 0.54/0.60, stacks 0.26-0.40, mooring post 0.42/0.47, rowboat 0.33/0.38, barge 0.27/0.32). The treadwheel is still the inkiest (54 percent).
+- Merged `claude/prototype-1` again (3fba6c0).
+- Bounds in game-boats changed this round: sailing in a boat length + 0.7 cells (was + 0.6; measured 2.72 behind the bridge); while a boat holds for another (and 6 s after) the along bounds do not apply, then it must close the gap until back inside them.
+
+### Check results, fix round (on the branch after merging 3fba6c0, under the heavy-run lock)
+
+- game-build: pass (0 warnings, 0 errors). game-smoke: SMOKE PASS. game-town: TOWN PASS. game-save: SAVE PASS.
+- game-perf: PERF PASS. game-playthrough: PLAY PASS charter=33.9min buys=201. game-layout: LAYOUT PASS. game-work: WORK RATES PASS. game-motion: MOTION RATES PASS.
+- game-river: RIVER PASS (after the merge; the villager check passes again).
+- game-ink: pass (the quay and boats within their new ceilings).
+- **game-boats: FAIL.**
+  - 60 fps: no hull touches a bank (24 frames, a barge 0.02 cells into the far bank in a bend); within the sheet's distances (164 frames, a rowboat 2.81 cells behind sailing in, bound 2.80). 0 overlaps.
+  - 30 fps: overlaps (17 frames), bank (4), on the drawbridge while down (9); and the watch met no two barges at once.
+  - 120 fps: overlaps (1388 frames), bank (15), drawbridge (49), distances (123); no two barges at once.
+- Simulation tests: 263 passed. Ledger: 506 rows, 0 problems.
+
+### What is left
+- Give-way that comes out the same at every frame rate (decide holds on the simulation's ticks, not per frame); then game-boats at 30 and 120 fps.
+- Two boats held at the drawbridge at once is not met by the watch.
+- The tooltip on the sign; the white rings (another file); blades on the sweeps; a pennant that shows from above; the drawbridge's label on the bridge.
+- The treadwheel is still 54 percent ink.
+- A villager on the drawn drawbridge leaf when it stays up for a drawn boat would stand on a raised leaf (not seen, not checked).

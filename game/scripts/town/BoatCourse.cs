@@ -130,6 +130,8 @@ public sealed class CourseRiver
     public double Down(double y, double beam = 0.38) =>
         Middle(y) + (Shape.ByBeam && beam > 0.5 ? Shape.DownOff * 0.92 : Shape.DownOff);
 
+
+
     /// <summary>The far bank's nearest water edge over a hull's length about row y.</summary>
     public double EastMin(double y, double half)
     {
