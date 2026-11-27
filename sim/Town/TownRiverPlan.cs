@@ -111,8 +111,25 @@ public static class TownRiverPlanner
 
         rp.CourseX = new double[n];
         for (int y = 0; y < n; y++) rp.CourseX[y] = (EdgeW(y) + EdgeE(y)) * 0.5;
-        for (int k = 0; k < 2; k++) { int by = yL - 1 + k * 3; rp.BerthX[k] = EdgeW(by) + 1.0; rp.BerthY[k] = by + 0.5; }
-        for (int k = 0; k < 3; k++) rp.WaitY[k] = yL + 4.5 + k * 2;
+        // n6 round 5: the berths a barge's length apart (4.5 rows about the quay's middle, yL + 1), so two barges lie
+        // bow to stern; BerthY is a boat's middle. The waiting places are mooring posts below the drawbridge's row (built
+        // or not), each a barge's length and a gap below the one above, never on a crossing; WaitY is the post's row: a
+        // waiting boat lies with its bow at it (its middle half a length below).
+        for (int k = 0; k < 2; k++) { rp.BerthY[k] = yL + 1.0 + (k == 0 ? -2.25 : 2.25); rp.BerthX[k] = EdgeW((int)Math.Floor(rp.BerthY[k])) + 1.0; }
+        int[] clear = { rp.FordRow, rp.FerryRow, rp.FootRow, rp.DrawRow };
+        double PostClear(double top)
+        {
+            double barge = TownRulesRiver.BoatLength[1];
+            for (int pass = 0; pass < 4; pass++)
+                foreach (int r in clear) if (r + 1.3 > top && r - 0.3 < top + barge) top = r + 1.3;
+            return top;
+        }
+        double post = PostClear(Math.Max(yL + 6.8, rp.DrawRow + 1.4));
+        for (int k = 0; k < 3; k++)
+        {
+            rp.WaitY[k] = post;
+            post = PostClear(post + TownRulesRiver.BoatLength[1] + 0.6);
+        }
 
         // Plots.
         var plots = new List<RiverPlot>();

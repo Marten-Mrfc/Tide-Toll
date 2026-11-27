@@ -66,6 +66,13 @@ public static class TownRulesRiver
     public static int MaxBoats = 3;                // on the river at once (moored, waiting or moving)
     public static double BoatGap = 15;             // seconds between two arrivals
     public static double BoatSpeed = 3.0;          // cells per second on the river
+    // n6 round 5, the boats' traffic (TownRiverBoats.cs): hulls (rowboat, barge) in cells, as drawn; way gathered and lost
+    // per second (cells/s^2); sideways from a lane to a berth or post and back (cells/s); a boat length behind one ahead
+    // plus this; lanes off the river's middle (up, down; in the landing reach the way up keeps to the down lane's side).
+    public static double[] BoatLength = { 2.1, 4.25 };
+    public static double[] BoatHalfBeam = { 0.38, 0.72 };
+    public static double BoatAccel = 2.5, BoatBrake = 4.0, BoatSideways = 1.0, BoatSpacing = 0.6;
+    public static double LaneUp = 0.85, LaneDown = 0.95;
     // Cargo wanted: the town's coin per minute (at the boat's arrival) times these minutes, in units at the boat's price
     // (rowboat, barge; before the crane), at least BoatMinUnits. So boats take a steady share of the town's work at any size.
     public static double[] BoatMinutes = { 0.6, 1.4 };

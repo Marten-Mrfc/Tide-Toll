@@ -176,78 +176,10 @@ public sealed partial class Town
         return false;
     }
 
-    private void StepBoats()
-    {
-        var r = R!; var rp = RiverPlan!;
-        if (!r.PlotGiven[rp.PlotOf(RiverPlotKind.Landing).Id]) return;
-        double sp = TownRulesRiver.BoatSpeed * TownRules.Dt;
-        int n = Plan.Map.Size;
-        double drawY = rp.DrawRow + 0.5;
-        bool draw = CrossingExists(RiverLinkKind.Drawbridge);
-        for (int i = 0; i < r.Boats.Length; i++)
-        {
-            var b = r.Boats[i];
-            b.PrevX = b.X; b.PrevY = b.Y;
-            switch (b.Phase)
-            {
-                case BoatPhase.Gone:
-                    if (HighWater && Time >= r.NextBoatAt) SpawnBoat(b);
-                    break;
-                case BoatPhase.Arriving:
-                {
-                    double ty = b.Berth >= 0 ? rp.BerthY[b.Berth] : rp.WaitY[b.WaitSlot];
-                    double ny = b.Y - sp;
-                    if (draw && b.Y >= drawY + 2 - 1e-9 && ny < drawY + 2 && r.Lift < 1) ny = drawY + 2; // waits below the bridge until it is up
-                    if (draw && b.Y > drawY && ny <= drawY && !b.TollPaid) { b.TollPaid = true; PayToll(); }
-                    if (ny <= ty)
-                    {
-                        ny = ty;
-                        if (b.Berth >= 0) { b.Phase = BoatPhase.Moored; b.Patience = TownRulesRiver.BoatPatience[(int)b.Kind]; }
-                        else { b.Phase = BoatPhase.Waiting; b.Patience = TownRulesRiver.WaitPatience; }
-                    }
-                    b.Y = ny;
-                    break;
-                }
-                case BoatPhase.Waiting:
-                {
-                    int free = FreeBerth();
-                    if (free >= 0) { b.Berth = free; b.WaitSlot = -1; b.Phase = BoatPhase.Arriving; break; }
-                    b.Patience -= TownRules.Dt;
-                    if (b.Patience <= 0) Leave(b, true);
-                    break;
-                }
-                case BoatPhase.Moored:
-                    b.Patience -= TownRules.Dt;
-                    if (b.Loaded >= b.Want) Leave(b, false);
-                    else if (b.Patience <= 0) Leave(b, true);
-                    break;
-                case BoatPhase.Leaving:
-                {
-                    double ny = b.Y + sp;
-                    if (draw && b.Y <= drawY - 2 + 1e-9 && ny > drawY - 2 && r.Lift < 1) ny = drawY - 2;
-                    b.Y = ny;
-                    if (b.Y >= n + 1) { b.Phase = BoatPhase.Gone; b.Berth = -1; }
-                    break;
-                }
-            }
-            if (b.Phase != BoatPhase.Gone) PlaceBoat(b);
-        }
-    }
-
-    private int FreeBerth()
-    {
-        for (int k = 0; k < Berths; k++)
-        {
-            bool used = false;
-            foreach (var o in R!.Boats) if (o.Phase is BoatPhase.Arriving or BoatPhase.Moored && o.Berth == k) used = true;
-            if (!used) return k;
-        }
-        return -1;
-    }
-
     private void SpawnBoat(BoatState b)
     {
         var r = R!; var rp = RiverPlan!;
+        if (!SpawnClear()) return;      // n6 round 5: the boat before it still lies across the river's mouth
         int berth = FreeBerth(), wait = -1;
         if (berth < 0)
         {
@@ -285,7 +217,8 @@ public sealed partial class Town
         b.Berth = berth; b.WaitSlot = wait;
         b.Phase = BoatPhase.Arriving;
         b.Y = Plan.Map.Size + 0.5;
-        b.X = rp.CourseX[Plan.Map.Size - 1];
+        b.X = LaneX(b.Y, false, TownRulesRiver.BoatHalfBeam[1]);
+        b.Speed = TownRulesRiver.BoatSpeed;
         b.PrevX = b.X; b.PrevY = b.Y;
         r.NextBoatAt = Time + TownRulesRiver.BoatGap;
         Emit(new TownEvent { Kind = TownEventKind.BoatArrived, Index = i32(b), Good = b.Good, Amount = b.Want, Level = (int)b.Kind, Value = b.Request ? 1 : 0, X = b.X, Y = b.Y });
@@ -329,25 +262,6 @@ public sealed partial class Town
         r.EarnedToll += t;
         Earn(t);
         Emit(new TownEvent { Kind = TownEventKind.TollPaid, Coin = t, X = RiverPlan!.CourseX[RiverPlan.DrawRow], Y = RiverPlan.DrawRow + 0.5 });
-    }
-
-    private void PlaceBoat(BoatState b)
-    {
-        var rp = RiverPlan!;
-        int n = Plan.Map.Size;
-        int row = Math.Clamp((int)Math.Floor(b.Y), 0, n - 1);
-        double cx = rp.CourseX[row];
-        double tx = cx, ty = 0;
-        if (b.Berth >= 0) { tx = rp.BerthX[b.Berth]; ty = rp.BerthY[b.Berth]; }
-        if (b.Berth >= 0 && b.Phase != BoatPhase.Leaving)
-        {
-            double f = Math.Clamp(1 - (b.Y - ty) / 4, 0, 1);
-            b.X = cx + (tx - cx) * f;
-        }
-        else b.X = cx + (b.Phase == BoatPhase.Waiting ? 0 : 0);
-        double dx = b.X - b.PrevX, dy = b.Y - b.PrevY;
-        if (dx * dx + dy * dy > 1e-8) b.Heading = Math.Atan2(dy, dx);
-        else if (b.Phase == BoatPhase.Moored) b.Heading = -Math.PI / 2;
     }
 
     // ---- Earnings ----
@@ -402,19 +316,13 @@ public sealed partial class Town
 
     // ---- The drawbridge ----
 
-    private bool BoatNearDraw()
-    {
-        double dy = RiverPlan!.DrawRow + 0.5;
-        foreach (var b in R!.Boats)
-            if ((b.Phase == BoatPhase.Arriving && b.Y > dy - 1 && b.Y < dy + 6) || (b.Phase == BoatPhase.Leaving && b.Y < dy + 1 && b.Y > dy - 6)) return true;
-        return false;
-    }
-
     private void StepDrawbridge()
     {
         var r = R!;
         if (!CrossingExists(RiverLinkKind.Drawbridge)) return;
         bool want = BoatNearDraw();
+        // n6 round 5: a drawbridge opened (bought) with a hull already in its passage is built standing up
+        if (want && r.Lift < 1 && r.OnDraw == 0 && HullInPassage()) r.Lift = 1;
         double was = r.Lift;
         if (want && r.OnDraw == 0) r.Lift = Math.Min(1, r.Lift + TownRules.Dt / LiftSeconds);
         else if (!want) r.Lift = Math.Max(0, r.Lift - TownRules.Dt / LiftSeconds);
