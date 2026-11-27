@@ -27,6 +27,12 @@ public partial class AssetAudit
         ("cottage-b2", 0.25f), ("cottage-c0", 0.25f), ("cottage-c1", 0.25f), ("cottage-c2", 0.25f),
         ("weaver-cottage", 0.25f), ("mill", 0.27f), ("market-stall", 0.32f), ("well", 0.30f),
         ("street", 0.28f), ("villagers-group", 0.42f),
+        // n6, the boats and the landing (measured 27 November, ceilings a little above): quay-deck 0.17, quay-crane 0.43
+        // (solid jib), quay-treadwheel 0.54 (six treads; still the inkiest), stacks 0.26-0.40, mooring post 0.42,
+        // rowboat 0.33, barge 0.27.
+        ("quay-deck", 0.21f), ("quay-crane", 0.48f), ("quay-treadwheel", 0.60f), ("quay-stack-grain", 0.38f),
+        ("quay-stack-flour", 0.46f), ("quay-stack-wool", 0.31f), ("quay-stack-cloth", 0.36f), ("quay-mooring-post", 0.47f),
+        ("rowboat", 0.38f), ("barge", 0.32f),
     };
 
     private Node3D InkSubject(string name, float walker)
