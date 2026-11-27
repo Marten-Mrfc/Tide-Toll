@@ -31,6 +31,30 @@ The owner played the final build `e02da4e` and wrote: "Now fix the right ui. Thi
 | The navigation buttons show an icon only; the key is in the tooltip | The key cap box inside each button collided with the button's border |
 | The interface font becomes a derived font with a plain zero, made in code from Atkinson Hyperlegible (SIL Open Font License) | The owner's "Needs you" point 4 of the night; a slashed zero reads as a fault in a book of accounts |
 
+## "Okay start all of them implement them etc" (27 November, 10:50 UTC)
+
+The owner approved everything open: the boats, the villager roles, the ink lines. What is running, and in what order (this is the section to resume from):
+
+| Work | Sheet | Builder's checkout | Due (UTC) | State |
+| --- | --- | --- | --- | --- |
+| Villagers at work, the places | `docs/plans/n5/work-build-sheet.md` | `build/wt/n5-places` (`wt/n5-places`) | 12:30 | **done 11:28, merged as `1bcdfd7`**: field rows (fronts move per unit of work, regrowth, stooks), the well (bucket, pails, wet patch), the mill (door, sails by workers, puffs, sacks, hoist), the market table and stallholder, the cottage door and chimney; joined to the villagers through `IWorkSite`; check step `game-work-places`; sickle and scythe models. Not done: the hoist's running rope, the cottage's water butt; the mill's door faces away from the camera in the tour's town. Play-through unchanged. `game-motion` failed four times under load on CPU time only (also in the checkout without the places): to be run on a quiet machine. Real-game frames in `docs/plans/n5/after/`. The review (`docs/plans/n5/work-review.md`, 11:36): reaping reads as a scene; the well, mill and market hide their answers behind roof, sails and awning; props that read as mistakes (a dark T in the crop, a floating disc at the market, a fallen-looking stoop at the mill); the field too dark and loud; the line looks doubled. A fix round with nine points went to the places' builder at 11:38; done 12:18 and merged as `bc7c9fc` (all nine points; play-through unchanged; `game-work` and `game-work-places` pass). Two things open: `game-save` logged a quit-time error in one run of four (sent back at 12:22 to be fixed at the cause, with twenty runs as proof), and `game-motion` fails on its 6 ms gate while other builders load the machine (the gate measures wall-clock time of a frame, so it can only be believed on a quiet machine). Then the whole check on a clean copy under the lock and a Windows build |
+| The boats, the quay, the crane | `docs/plans/n6/boats-build-sheet.md` | `build/wt/n6-boats-build` (`wt/n6-boats-build`) | 13:40 | started 10:55 |
+| Villagers as people (step 1 of roles) | `docs/plans/n7/people-build-sheet.md` | `build/wt/n7-people` (`wt/n7-people`) | 14:00 | started 10:55; the simulation part is committed first and may be merged early |
+| Ink lines and blur | `docs/plans/n8/research/ink-experiments.md` (the recommendation); the owner at 11:20: "Do the recommended" | `build/wt/n8-ink` (`wt/n8-ink`) | 13:15 | building since 11:21: two line weights in the shader (silhouettes in Ink, inner creases thin and in the darkened colour under them), thatch courses and other inner lines painted flat in the models, the width rule's rounding, the style sheet's Line section, a check step `game-ink`, a before-and-after board. Measured in the research: a cottage is 54 to 66 percent ink now and about 22 with the recommendation; nothing in the game scales or blurs the picture (the owner's picture was enlarged after the game drew it) |
+| Villager trades (steps 2 and 3) | to be written | | | after step 1 is merged |
+
+- Rules for builders sharing the machine: `docs/plans/builders-rules.md` (a heavy-run lock: the folder `build/locks/heavy`).
+- After each builder: its pictures looked at by the lead, a reviewer who did not build it, fixes, merge into `claude/prototype-1`, and when a batch is in: the whole check on a clean copy (under the lock), a finished (non-Snapshot) commit, the Windows build.
+- To resume after a restart: `git worktree list`; each builder's progress file in its checkout says what is done; a lost builder is started again from its sheet and progress file.
+
+| Decision made for the owner | Why |
+| --- | --- |
+| The seven decisions of `docs/plans/n7/villager-roles.md` are taken as recommended there (step 1 first; blind spots fixed; a trade is a lean; a trade gives something back; by count and on the card; names and cards; bodies as a look only) | The owner said to start all of them without answering one by one |
+| Walkers keep to the right | One had to be chosen |
+| The river is not widened for the boats' two lanes; moored boats ship their oars and drawn berths stand a barge length apart | Widening would change every town's map |
+| The floating text over a boat becomes a sign at its berth (icon, bar, colour for time left) | Readable from the normal view; the words stay in a tooltip |
+| The recorded play-through figure (`charter=33.9min buys=201`) may move by up to a minute and ten purchases with the blind-spot fix and the leaning, and is then recorded anew | The owner asked for villagers that spread; that is a change of rule |
+
 ## Next request: research on the ink lines and blur (27 November, from 10:40 UTC)
 
 The owner, with a picture of a cottage whose thatch courses are heavy black stripes (`docs/plans/n8/owner-picture.png`): "Also start research in how we can minimalize this blurring/black lines to much. Like this is everywhere"
