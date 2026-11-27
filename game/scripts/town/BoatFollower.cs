@@ -39,6 +39,8 @@ public sealed class BoatFollower
     public double Cap = double.MaxValue;
     /// <summary>Whether it gave way in its last step (held back by <see cref="Cap"/>).</summary>
     public bool Yielding;
+    public double YieldTime;
+    public const double MaxYield = 5.0;
 
     public BoatFollower(CourseRiver r)
     {
@@ -49,7 +51,7 @@ public sealed class BoatFollower
     public void Begin(int id, double beam, double length, BoatPhase phase, int berth, int slot, double simY)
     {
         Id = id; Beam = beam; Length = length; Berth = berth; Slot = slot; Phase = phase;
-        P.Clear(); OutAt = -1; Done = false; Astern = false; _started = false; Speed = 0; SAlong = 0;
+        P.Clear(); OutAt = -1; Done = false; Astern = false; YieldTime = 0; _started = false; Speed = 0; SAlong = 0;
         if (phase == BoatPhase.Leaving)
         {
             // Seen first already leaving (a loaded town): straight down the far lane.
@@ -214,8 +216,10 @@ public sealed class BoatFollower
         if (P.Count == 0 || dt <= 0) return;
         double tgt = gone ? P.End : P.Target(_a, _b, simY);
         if (_hold && !gone) tgt = P.S[_b - 1];
-        Yielding = !gone && Cap < tgt;
-        if (!gone) tgt = Math.Min(tgt, Math.Max(Cap, SAlong + Speed * Speed / (2 * _k.Brake)));
+        // Giving way lasts at most MaxYield seconds at a time (then it goes on: the other boat has had its chance).
+        Yielding = !gone && Cap < tgt && YieldTime < MaxYield;
+        YieldTime = Yielding ? YieldTime + dt : Math.Max(0, YieldTime - dt * 0.5);
+        if (Yielding) tgt = Math.Min(tgt, Math.Max(Cap, SAlong + Speed * Speed / (2 * _k.Brake)));
         tgt = Math.Max(tgt, SAlong);
         double e = tgt - SAlong;
         P.Point(SAlong, out _, out _, out _, out double vcap);
