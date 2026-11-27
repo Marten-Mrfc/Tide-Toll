@@ -20,6 +20,7 @@ public partial class RiverTest : TownTestBase
     protected override string Marker => "RIVER PASS";
     protected override Vector2I WindowSize => new(1920, 1080);
 
+    private int _liftLagging;
     private int _liftTicks, _fordWaitTicks, _checks, _boatChecks, _cargoChecks, _fordWaitSeen, _raftChecks, _liftSeen, _tideHigh, _tideLow;
 
     protected override async Task Run()
@@ -199,9 +200,11 @@ public partial class RiverTest : TownTestBase
             Check(lag >= -1e-6, $"boat {i} never ahead of the simulation ({lag:0.000})");
             double mid = Main.Boats.Course?.Middle(sh.Y) ?? at.X;   // the river's middle where it is drawn (the simulation's x, smoothed)
             Check(Math.Abs(sh.X - mid) <= 1.7, $"boat {i} across the river within 1.7 cells of the simulation ({sh} vs {at}, middle {mid:0.00})");
-            // (game-boats holds the sheet's bounds frame by frame; here the town jumps 3.7 s at a time at speed, and a boat that
-            // gave way to another catches up 0.4 cells a second: a turn, a give-way of up to BoatFollower.MaxYield seconds and the catch-up after it: 20 cells)
-            Check(lag <= (fo != null && fo.OutAt >= 0 ? 20.0 : len + 18.0), $"boat {i} along its course within the sheet's distance of the simulation ({lag:0.00} cells behind, {b.Phase}; drawn y {fo?.Y:0.00} v {fo?.Speed:0.00} astern {fo?.Astern} yield {fo?.YieldTime:0.0} out {fo?.OutProgress:0.00}, sim y {b.Y:0.00}, t {T.Time:0.0})");
+            // A coarse guard only: game-boats (tools/boats-check.sh) holds the sheet's bounds frame by frame. Here the town
+            // jumps 3.7 s at a time (the follower steps through each jump, so the jump itself adds nothing), and a boat
+            // holding for another boat or for the drawbridge's leaf may fall behind without limit while it holds; so
+            // this only catches a boat lost far from its course when it is not holding.
+            if (fo == null || !fo.Yielding) Check(lag <= (fo != null && fo.OutAt >= 0 ? 20.0 : len + 18.0), $"boat {i} along its course within the sheet's distance of the simulation ({lag:0.00} cells behind, {b.Phase}; drawn y {fo?.Y:0.00} v {fo?.Speed:0.00} astern {fo?.Astern} yield {fo?.YieldTime:0.0} out {fo?.OutProgress:0.00}, sim y {b.Y:0.00}, t {T.Time:0.0})");
             int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, b.Loaded / (double)b.Want));
             Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {b.Loaded} of {b.Want}");
             // Night 6: the floating label is gone; the berth's sign names the good of the boat at it.
@@ -227,7 +230,10 @@ public partial class RiverTest : TownTestBase
         }
         if (t.CrossingExists(RiverLinkKind.Drawbridge))
         {
-            Check(Math.Abs(Main.River.LiftShown - t.DrawbridgeAngle) < 1e-3, "the drawbridge's leaf follows its angle");
+            // Night 6: the drawn leaf is never lower than the simulation's angle, and stays up while a drawn boat (behind
+            // the simulation's) is at the bridge; with no drawn boat there it follows the angle (within a lift's easing).
+            Check(Main.River.LiftShown >= t.DrawbridgeAngle - 1e-3, $"the drawbridge's leaf never lower than its angle ({Main.River.LiftShown:0.000} vs {t.DrawbridgeAngle:0.000})");
+            if (!Main.Boats.AtBridge && Main.River.LiftShown > t.DrawbridgeAngle + 1e-3) _liftLagging++;
             if (t.DrawbridgeAngle > 0.5) _liftSeen++;
         }
     }

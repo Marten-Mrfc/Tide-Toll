@@ -32,6 +32,8 @@ public partial class RiverLanding
     public int UnitsPending => _pending[0] + _pending[1];
     public int UnitsInFlight => _liftBerth >= 0 ? _liftUnits : 0;
     public int Lifts { get; private set; }
+    /// <summary>Loads the simulation put aboard a boat that left (or was never drawn at its berth) before a lift took them.</summary>
+    public long UnitsUnseen { get; private set; }
     public int EmptyLifts { get; private set; }
     public bool CraneShown => _crane != null && _crane.Visible;
     public bool CraneWorking => _liftBerth >= 0 && _craneOn;
@@ -56,13 +58,14 @@ public partial class RiverLanding
             _root!.AddChild(_crane);
             if (ModelLib.HasPart("quay-treadwheel", "wheel"))
             {
-                var tw = new Node3D { Name = "Treadwheel", Position = new Vector3(deckX + 0.8f, 0.45f, _cz - 2.4f) };
+                // Night 6 (review): on the deck's land side north of the base, its wheel's face toward the camera (south).
+                var tw = new Node3D { Name = "Treadwheel", Position = new Vector3(deckX + 0.3f, 0.45f, _cz - 2.9f), Rotation = new Vector3(0, MathF.PI / 2f, 0) };
                 tw.AddChild(ModelLib.PartInstance("quay-treadwheel", "frame", "Frame"));
                 _wheel = ModelLib.PartInstance("quay-treadwheel", "wheel", "Wheel");
                 tw.AddChild(_wheel);
                 _crane.AddChild(tw);
                 tw.Position = (tw.Position - _craneAt) / CraneScale;
-                tw.Scale = Vector3.One / CraneScale * 0.9f;
+                tw.Scale = Vector3.One / CraneScale;
             }
         }
         // By hand: one load in the air at a time per lift of the arm (the good's own load model).
@@ -101,9 +104,19 @@ public partial class RiverLanding
         _craneOn = t.CraneFactor > 1.0001 && _crane != null;
         if (_crane != null) _crane.Visible = _craneOn;
         int steps = (int)Math.Round((t.CraneFactor - 1) / TownRulesRiver.CraneStep);
-        if (_liftBerth < 0 && UnitsPending > 0)
+        // Night 6 (review): loads go aboard only a boat lying alongside: what the simulation took before the drawn boat
+        // lies at its berth waits on the quay; if the boat goes before it is lifted, it is counted as gone aboard unseen.
+        for (int k = 0; k < 2; k++)
         {
-            _liftBerth = _pending[0] > 0 ? 0 : 1;
+            if (_pending[k] <= 0) continue;
+            int sl = SlotAt(t, k);
+            if (sl < 0) { UnitsUnseen += _pending[k]; _pending[k] = 0; }
+        }
+        int ready = -1;
+        for (int k = 0; k < 2 && ready < 0; k++) if (_pending[k] > 0 && Alongside(t, k)) ready = k;
+        if (_liftBerth < 0 && ready >= 0)
+        {
+            _liftBerth = ready;
             _liftUnits = _pending[_liftBerth]; _pending[_liftBerth] = 0;
             _liftSlot = SlotAt(t, _liftBerth);
             _liftGood = _liftSlot >= 0 ? t.Boat(_liftSlot).Good : Good.Grain;
@@ -112,6 +125,15 @@ public partial class RiverLanding
             if (_liftUnits <= 0) EmptyLifts++;
         }
         if (_craneOn) Crane(delta, steps); else Hand(delta);
+    }
+
+    /// <summary>Whether the boat at berth k lies alongside (drawn at its berth, stopped, line out).</summary>
+    private bool Alongside(Town t, int k)
+    {
+        int i = SlotAt(t, k);
+        if (i < 0) return false;
+        var f = _boats.Follower(i)!;
+        return f.OutAt < 0 && f.Phase == BoatPhase.Moored && f.Lag < 0.1 && f.Speed < 0.3;
     }
 
     private int SlotAt(Town t, int k)
@@ -144,7 +166,7 @@ public partial class RiverLanding
         if (_liftBerth >= 0)
         {
             _liftU += delta / LiftSeconds;
-            var hold = (HoldAt(_liftBerth) - _craneAt) / CraneScale;
+            var hold = (HoldAt(_liftBerth) - _crane!.Position) / CraneScale;
             float holdYaw = MathF.Atan2(-hold.Z, hold.X), holdR = Math.Clamp(new Vector2(hold.X, hold.Z).Length(), 2.6f, 6.2f);
             float u = _liftU, high = tipH(yard) - 1.4f;
             if (u < 0.15f) { wantHook = Mathf.Lerp(high, 1.35f, u / 0.15f); wheelSpeed = -1; }

@@ -29,6 +29,7 @@ public partial class RiverLayer : Node3D
     private readonly List<Node3D> _sheep = new();
     private readonly List<Node3D> _sheepHeads = new();
     private Node3D? _raft, _lift, _tidePost, _seal;
+    private readonly System.Collections.Generic.List<Node3D> _fordStones = new();
     private float _liftLen;
     private float _sealT = 2f;
     private bool _wasSeal;
@@ -64,6 +65,7 @@ public partial class RiverLayer : Node3D
         _plan = null;
         _sheep.Clear(); _sheepHeads.Clear();
         _raft = _lift = _tidePost = _seal = null;
+        _fordStones.Clear();
         _dbBeam = _dbChains = _dbSignal = null;
         _tidePointer = _crane = _craneJib = null;
         _wasSeal = _drv.Town.HasSeal;
@@ -261,12 +263,18 @@ public partial class RiverLayer : Node3D
                 var dir = (b - a) / Math.Max(0.01f, len);
                 var across = new Vector3(-dir.Z, 0, dir.X);
                 float yaw = MathF.Atan2(dir.X, dir.Z);
+                // Night 6 (boats review): no stone where the boats' lanes pass (a boat-wide gap about the river's middle),
+                // and the stones lie under the surface at high water (RiverLayer.FordStones sinks them).
+                float midX = (float)_plan!.CourseX[Math.Clamp(_plan.FordRow, 0, _plan.CourseX.Length - 1)] * Cell;
                 for (int i = 0; i <= k; i++)
                 {
                     float u = i / (float)k;
+                    var at = a.Lerp(b, u) + across * (MathF.Sin(u * MathF.PI) * 0.9f + 0.15f * MathF.Sin(i * 3.7f));
+                    if (MathF.Abs(at.X - midX) < 1.3f * Cell) continue;
                     var st = Fit(m, 2.2f, 2.2f, yaw + 0.25f * MathF.Sin(i * 2.3f), 1f);
-                    st.Position = a.Lerp(b, u) + across * (MathF.Sin(u * MathF.PI) * 0.9f + 0.15f * MathF.Sin(i * 3.7f));
+                    st.Position = at;
                     root.AddChild(st);
+                    _fordStones.Add(st);
                 }
                 break;
             }
@@ -420,7 +428,13 @@ public partial class RiverLayer : Node3D
         // The drawbridge's leaf follows its angle (0 down .. 1.2 up), turning about the near bank.
         if (_lift != null)
         {
-            LiftShown = (float)t.DrawbridgeAngle;
+            // Night 6 (boats review): the leaf stays up (or goes up) while a drawn boat, which sails behind the
+            // simulation's, is still at the bridge; it is never drawn lower than the simulation has it.
+            float sim = (float)t.DrawbridgeAngle;
+            float rate = dt * 1.2f / (float)Math.Max(0.5, t.LiftSeconds);
+            bool boat = _main.Boats.AtBridge;
+            LiftShown = instant ? sim : Math.Max(sim, boat ? Mathf.MoveToward(LiftShown, 1.2f, rate) : Mathf.MoveToward(LiftShown, sim, rate));
+            _main.Boats.BridgeShown = LiftShown;
             DrawbridgePose(LiftShown);
         }
         // The tide: the water's edge on the banks, eased a little so a load or a fast-forward does not jump.
@@ -429,6 +443,13 @@ public partial class RiverLayer : Node3D
         _main.Ground.Material.SetShaderParameter(TideDropS, TideDropShown);
         if (_tidePost != null) _tidePost.Visible = t.RiverPlotGiven(0);
         LandingFrame(t, TideDropShown);
+        // Night 6: the ford's stones under the surface at high water, out of it at low water (eased).
+        float sink = t.FordOpen ? 0f : -0.9f;
+        for (int i = 0; i < _fordStones.Count; i++)
+        {
+            var p = _fordStones[i].Position;
+            if (p.Y != sink) _fordStones[i].Position = new Vector3(p.X, instant ? sink : Mathf.MoveToward(p.Y, sink, dt * 0.6f), p.Z);
+        }
         // Sheep graze: heads dip and rise, each at its own pace.
         double at2 = _drv.AnimTime;
         for (int i = 0; i < _sheepHeads.Count; i++)

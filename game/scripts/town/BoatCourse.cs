@@ -33,7 +33,7 @@ public sealed class CourseShape
     /// <summary>The game's: the prototype's speeds and lanes; by the quay and the posts the up lane moves out past the
     /// middle (a moored or waiting barge is 1.4 cells across; a barge moves out further); drawn berths 4.5 cells apart;
     /// waiting boats lie bow to stern below the quay, 4.3 cells apart, never on a crossing.</summary>
-    public static CourseShape Game() => new() { Pinch = -0.10, PinchQuay = true, ByBeam = true, BerthSpread = 4.5, PostFirst = 5.6, PostGap = 4.3, SLen = 4.0 };
+    public static CourseShape Game() => new() { Pinch = -0.50, PinchQuay = true, ByBeam = true, BerthSpread = 4.5, PostFirst = 6.8, PostGap = 4.4, SLen = 4.0 };
 }
 
 public sealed class CourseRiver
@@ -73,13 +73,15 @@ public sealed class CourseRiver
 
     /// <summary>Where a waiting boat of this length lies (its centre's row): bow to stern below the quay, pushed
     /// down-river past any crossing it would lie on. The prototype: the simulation's waiting place.</summary>
-    public double PostY(int slot, double len)
+    public double PostY(int slot, double len) => Shape.ByBeam ? PostTop(slot, len) + len / 2 : SimWaitY[slot];
+
+    /// <summary>The row of waiting place slot's mooring post: a boat of this length lies with its bow at it.</summary>
+    public double PostTop(int slot, double len)
     {
-        if (!Shape.ByBeam) return SimWaitY[slot];
         double top = LandingRow + Shape.PostFirst + slot * Shape.PostGap;
         foreach (int r in Shape.ClearRows)
             if (r + 1.3 > top && r - 0.3 < top + len) top = r + 1.3;
-        return top + len / 2;
+        return top;
     }
 
     public double At(double[] arr, double y)
@@ -106,8 +108,8 @@ public sealed class CourseRiver
 
     public double Up(double y, double beam = 0.38)
     {
-        double pinch = Shape.ByBeam ? Shape.Pinch - Math.Max(0, beam - 0.38) * 1.4 : Shape.Pinch;
-        double upOff = Shape.ByBeam && beam > 0.5 ? Shape.UpOff * 0.7 : Shape.UpOff;   // a barge keeps nearer the middle
+        double pinch = Shape.ByBeam ? Shape.Pinch - Math.Max(0, beam - 0.38) * 0.75 : Shape.Pinch;
+        double upOff = Shape.ByBeam && beam > 0.5 ? Shape.UpOff * 0.88 : Shape.UpOff;   // a barge keeps nearer the middle
         double x = Middle(y) - (upOff + (pinch - upOff) * PinchAt(y));
         // (the game's: at the map's south edge the smoothed middle runs off the water; kept in it there)
         if (Shape.ByBeam && y > N - 12 && EdgeClamp)
@@ -126,7 +128,7 @@ public sealed class CourseRiver
         return m;
     }
     public double Down(double y, double beam = 0.38) =>
-        Middle(y) + (Shape.ByBeam && beam > 0.5 ? Shape.DownOff * 0.6 : Shape.DownOff);
+        Middle(y) + (Shape.ByBeam && beam > 0.5 ? Shape.DownOff * 0.92 : Shape.DownOff);
 
     /// <summary>The far bank's nearest water edge over a hull's length about row y.</summary>
     public double EastMin(double y, double half)

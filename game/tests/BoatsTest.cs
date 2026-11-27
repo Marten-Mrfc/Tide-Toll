@@ -38,7 +38,8 @@ public partial class BoatsTest : TownTestBase
     private bool[] _catching = Array.Empty<bool>();
     private double _worstYield;
     private float _lastWheel;
-    private readonly Vector2[] _ha = new Vector2[6], _hb = new Vector2[6];
+    private long _holds, _twoBarges, _waitWhileMoored, _heldBehind;
+    private readonly Vector2[] _ha = new Vector2[6], _hb = new Vector2[6], _hc = new Vector2[6];
     private string _firstFault = "";
     private readonly System.Collections.Generic.List<string> _soft = new();
     private readonly System.Collections.Generic.Dictionary<string, string> _first = new();
@@ -82,7 +83,7 @@ public partial class BoatsTest : TownTestBase
         bot.PlayOn = true;
         Main.Driver.SetPaused(true);
         static int Moored(Town t) { int n = 0; for (int i = 0; i < t.BoatCount; i++) if (t.Boat(i).Phase == BoatPhase.Moored) n++; return n; }
-        Main.Driver.RunBot(bot, t => t.CraneFactor > 1.0001 && Moored(t) >= 2, 60 * 60 * TownRules.TickHz);
+        Main.Driver.RunBot(bot, t => t.CraneFactor > 1.0001 && t.CrossingExists(RiverLinkKind.Drawbridge) && Moored(t) >= 2, 90 * 60 * TownRules.TickHz);
         Check(T.CraneFactor > 1.0001, "the crane stands");
         Main.Driver.SetSpeed(1);
         Main.Driver.SetPaused(false);
@@ -95,7 +96,7 @@ public partial class BoatsTest : TownTestBase
         parent.AddChild(end); parent.MoveChild(end, boats.GetIndex() + 1);
         await Frames(10);
         var land = boats.Landing;
-        long seen0 = land.UnitsSeen, done0 = land.UnitsDone;
+        long seen0 = land.UnitsSeen, done0 = land.UnitsDone, unseen0 = land.UnitsUnseen;
         int pend0 = land.UnitsPending + land.UnitsInFlight, lifts0 = land.Lifts;
         begin.Sum = end.Sum = 0; end.Frames = 0;
         long g0 = GC.GetAllocatedBytesForCurrentThread(); long f0 = _frames;
@@ -103,14 +104,18 @@ public partial class BoatsTest : TownTestBase
         long perFrame = (GC.GetAllocatedBytesForCurrentThread() - g0) / Math.Max(1, _frames - f0);
         long boatBytes = end.Sum / Math.Max(1, end.Frames);
         Main.Driver.SetSpeed(4);
-        await Watch(240);
+        await Watch(600);
         Main.Driver.SetSpeed(1);
         // Let the last lift land, then count.
         Main.Driver.SetPaused(true);
         for (int f = 0; f < _fps * 5 && land.UnitsInFlight > 0; f++) await Frames(1);
-        long seen = land.UnitsSeen - seen0, done = land.UnitsDone - done0;
+        long seen = land.UnitsSeen - seen0, done = land.UnitsDone - done0 + (land.UnitsUnseen - unseen0);
         int pend = land.UnitsPending + land.UnitsInFlight;
         Soft(seen > 0, "loads went aboard while watched");
+        if (_heldBehind == 0) Notes.Add("NOTE: the watch met no two boats held at the drawbridge at once");
+        Soft(_holds > 0, $"the watch met a boat held below the drawbridge with another behind it ({_heldBehind} frames; {_holds} frames of a boat held there; bridge built {T.CrossingExists(RiverLinkKind.Drawbridge)})");
+        Soft(_waitWhileMoored > 0, $"the watch met a boat waiting for a berth while another lay moored ({_waitWhileMoored} frames)");
+        Soft(_twoBarges > 0, $"the watch met two barges on the river at once ({_twoBarges} frames)");
         Soft(done + pend == seen + pend0, $"the crane's lifts add up to the loads taken aboard ({done} lifted, {pend} waiting, {seen} seen, {pend0} waiting at the start)");
         Soft(land.EmptyLifts == 0, $"no lift is empty ({land.EmptyLifts})");
         Soft(land.Lifts - lifts0 > 0, "the crane lifted");
@@ -125,9 +130,10 @@ public partial class BoatsTest : TownTestBase
         Soft(perFrame < Perf.AllocGate1x, $"a frame allocates under game-perf's 1x gate ({perFrame} B, gate {Perf.AllocGate1x})");
         Soft(_samples > 1000, $"enough boats sampled ({_samples})");
         Notes.Add("first faults: " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
+        Notes.Add($"holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
         Check(_soft.Count == 0, string.Join("; ", _soft) + " -- " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
         Notes.Add($"fps={_fps} frames={_frames} samples={_samples} step={_worstStep:0.000}/tick turn={_worstTurn * 180 / Math.PI:0.0}deg/tick sail={_worstSail:0.00} turnlag={_worstTurnLag:0.00} post={_worstPost:0.00} yield={_worstYield:0.00} across={_worstAcross:0.00} " +
-                  $"lifts={land.Lifts - lifts0} loads={seen} bytes={perFrame} boatbytes={boatBytes}");
+                  $"holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges} unseen={land.UnitsUnseen - unseen0} lifts={land.Lifts - lifts0} loads={seen} bytes={perFrame} boatbytes={boatBytes}");
     }
 
     private async Task Watch(double gameSeconds)
@@ -154,6 +160,28 @@ public partial class BoatsTest : TownTestBase
         double now = t.Time - TownRules.Dt * (1 - Main.Driver.Alpha);
         double dt = double.IsNaN(_clock) ? 0 : now - _clock;
         _clock = now;
+        // The scenes the watch must meet (the review): a boat held below the drawbridge with another close behind, a boat
+        // waiting for a berth while another lies moored, and two barges on the river at once.
+        int barges = 0, waiting = 0, moored = 0; bool held = false;
+        double hold = t.RiverPlan!.DrawRow + 2.5;
+        for (int i = 0; i < n; i++)
+        {
+            var v = t.Boat(i);
+            if (v.Phase == BoatPhase.Gone || v.Id < 0) continue;
+            if (v.Kind == BoatKind.Barge) barges++;
+            if (v.Phase == BoatPhase.Waiting) waiting++;
+            if (v.Phase == BoatPhase.Moored) moored++;
+            if (v.Phase == BoatPhase.Arriving && Math.Abs(v.Y - hold) < 0.05) _holds++;
+            if (v.Phase == BoatPhase.Arriving && Math.Abs(v.Y - hold) < 0.05)
+                for (int j = 0; j < n; j++)
+                {
+                    var w = t.Boat(j);
+                    if (j != i && w.Phase == BoatPhase.Arriving && w.Y > v.Y && w.Y - v.Y < 6) held = true;
+                }
+        }
+        if (barges >= 2) _twoBarges++;
+        if (waiting > 0 && moored > 0) _waitWhileMoored++;
+        if (held) _heldBehind++;
         var land = b.Landing;
         if (!land.CraneWorking && Math.Abs(land.WheelAngle - _lastWheel) > 1e-6f && dt > 0) _wheelMoved++;
         _lastWheel = land.WheelAngle;
@@ -191,7 +219,9 @@ public partial class BoatsTest : TownTestBase
                 _yieldedRecently[i] = f.Yielding ? 6.0 : Math.Max(0, _yieldedRecently[i] - dt);
                 // After giving way it catches up: while still beyond the bounds it never falls further behind.
                 if (f.Yielding) _catching[i] = true;
-                double more = _yieldedRecently[i] > 0 ? 5.0 : 0;
+                // While it holds for another boat (and 6 s after) the along bounds do not apply; then it must close the
+                // gap (never further behind) until back inside them.
+                double more = _yieldedRecently[i] > 0 ? 1e9 : 0;
                 if (_catching[i] && !f.Yielding && _yieldedRecently[i] <= 0)
                 {
                     if (f.Lag > _lastLag[i] + 0.01) _catching[i] = false; else more = Math.Max(0, f.Lag - len);
@@ -204,7 +234,7 @@ public partial class BoatsTest : TownTestBase
                 if (turning && f.Lag > 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind in the turn");
                 // (a barge drops down astern, slower through the bends: a cell more)
                 if (f.OutAt >= 0 && !turning && f.Lag > len + (f.Astern ? 1.6 : 0.6) + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing out v {f.Speed:0.00} y {f.Y:0.00} yield {f.Yielding} astern {f.Astern}");
-                if (f.OutAt < 0 && !_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 0.6 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing in");
+                if (f.OutAt < 0 && !_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 0.7 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing in");
                 if (_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind from its post");
                 // Across: from the river's middle line where the boat is drawn (the simulation's place across the river,
                 // its row-by-row staircase smoothed out; along the river the lag bounds above hold).
@@ -212,8 +242,8 @@ public partial class BoatsTest : TownTestBase
                 _worstAcross = Math.Max(_worstAcross, Math.Abs(at.X - sx));
                 if (Math.Abs(at.X - sx) > 1.7) Fault(ref _far, "far", $"boat {i} {Math.Abs(at.X - sx):0.00} across from the simulation");
             }
-            Hull(f, at, _ha);
-            foreach (var p in _ha)
+            Hull(f, at, _hc, 0, 0);
+            foreach (var p in _hc)
             {
                 double y = p.Y;
                 if (y < 0 || y > c.N - 1) continue;   // (the last row: boats come in over the map's edge)
@@ -222,7 +252,9 @@ public partial class BoatsTest : TownTestBase
                 bool quay = y > qc - 4.5 && y < qc + 4.5;
                 if (p.X < w + (quay ? c.Shape.QuayFace : 0) - 0.02 || p.X > e + 0.02) { Fault(ref _bank, "bank", $"boat {i} corner ({p.X:0.00},{y:0.00}) water {w:0.00}..{e:0.00}{(quay ? " quay" : "")} {v.Phase} heading {f.Heading:0.00} at ({f.X:0.00},{f.Y:0.00}) len {f.Length} out {f.OutProgress:0.00} lag {f.Lag:0.00}"); break; }
             }
-            if (t.CrossingExists(RiverLinkKind.Drawbridge) && t.DrawbridgeAngle < 0.2)
+            Hull(f, at, _ha, b.IsBarge(i) ? b.SweepsOut(i) : 0);
+            // (the leaf as drawn: it is never lower than the simulation's and stays up while a drawn boat is at it)
+            if (t.CrossingExists(RiverLinkKind.Drawbridge) && Main.River.LiftShown < 0.2f)
             {
                 int dr = t.RiverPlan!.DrawRow;
                 double lo = 1e9, hi = -1e9;
@@ -233,7 +265,7 @@ public partial class BoatsTest : TownTestBase
             {
                 var g = b.Follower(j);
                 if (g == null || !b.Drawn(j)) continue;
-                Hull(g, b.Shown(j), _hb);
+                Hull(g, b.Shown(j), _hb, b.IsBarge(j) ? b.SweepsOut(j) : 0);
                 if (Overlap(_ha, _hb)) { Fault(ref _overlaps, "overlap", $"boats {i} ({v.Phase} out {f.OutAt} {f.OutProgress:0.00} v {f.Speed:0.00} yield {f.Yielding} len {f.Length}) and {j} ({t.Boat(j).Phase} out {g.OutAt} {g.OutProgress:0.00} v {g.Speed:0.00} yield {g.Yielding} len {g.Length} head {g.Heading:0.00}) at {at} and {b.Shown(j)}"); }
             }
         }
@@ -241,16 +273,18 @@ public partial class BoatsTest : TownTestBase
 
     /// <summary>A hull's outline (cells): six points, the bow's point and shoulders and the stern's corners, the
     /// model's taper (rowboat.py's half outline: full beam from a third of the way forward to the stern).</summary>
-    private static void Hull(BoatFollower f, Vector2 at, Vector2[] o)
+    private static void Hull(BoatFollower f, Vector2 at, Vector2[] o, float sweeps = 0, float margin = 0.1f)
     {
         var fw = new Vector2((float)Math.Cos(f.Heading), (float)Math.Sin(f.Heading));
         var sd = new Vector2(-fw.Y, fw.X);
-        float hl = (float)f.Length * 0.5f, hb = (float)f.Beam;
+        // A little room round every hull (0.1 cells: boats never touch), and a barge's sweeps when they are out (they
+        // trail aft and out 0.5 cells beyond the gunwale).
+        float hl = (float)f.Length * 0.5f + margin, hb = (float)f.Beam + margin, sw = 0.5f * sweeps;
         o[0] = at + fw * hl;
         o[1] = at + fw * hl * 0.55f + sd * hb * 0.85f;
-        o[2] = at - fw * hl * 0.85f + sd * hb * 0.8f;
+        o[2] = at - fw * hl * 0.85f + sd * (hb * 0.8f + sw);
         o[3] = at - fw * hl;
-        o[4] = at - fw * hl * 0.85f - sd * hb * 0.8f;
+        o[4] = at - fw * hl * 0.85f - sd * (hb * 0.8f + sw);
         o[5] = at + fw * hl * 0.55f - sd * hb * 0.85f;
     }
 

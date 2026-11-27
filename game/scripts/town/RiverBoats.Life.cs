@@ -18,6 +18,7 @@ public partial class RiverBoats
     private float[] _stroke = Array.Empty<float>(), _ship = Array.Empty<float>(), _wakeA = Array.Empty<float>(), _lean = Array.Empty<float>();
     private float[] _lineA = Array.Empty<float>(), _plankA = Array.Empty<float>(), _pennantA = Array.Empty<float>(), _lastLoad = Array.Empty<float>();
     private double[] _lastHead = Array.Empty<double>();
+    private bool[] _postLine = Array.Empty<bool>();
     private int[] _lastLoaded = Array.Empty<int>();
     private MeshInstance3D[] _sweepL = Array.Empty<MeshInstance3D>(), _sweepR = Array.Empty<MeshInstance3D>();
     private MeshInstance3D[] _line = Array.Empty<MeshInstance3D>(), _plank = Array.Empty<MeshInstance3D>(), _pennant = Array.Empty<MeshInstance3D>();
@@ -27,12 +28,14 @@ public partial class RiverBoats
     /// <summary>For tests: whether boat i's mooring line and gangplank are out (0..1).</summary>
     public float LineOut(int i) => i < _lineA.Length ? _lineA[i] : 0;
     public float PlankDown(int i) => i < _plankA.Length ? _plankA[i] : 0;
+    /// <summary>For tests: how far a barge's sweeps are out (0 shipped along the hull, 1 working).</summary>
+    public float SweepsOut(int i) => i < _ship.Length ? 1f - _ship[i] : 0;
 
     private void BuildLife(int n)
     {
         _stroke = new float[n]; _ship = new float[n]; _wakeA = new float[n]; _lean = new float[n];
         _lineA = new float[n]; _plankA = new float[n]; _pennantA = new float[n]; _lastLoad = new float[n];
-        _lastHead = new double[n]; _lastLoaded = new int[n];
+        _lastHead = new double[n]; _lastLoaded = new int[n]; _postLine = new bool[n];
         _oarL = new MeshInstance3D?[n]; _oarR = new MeshInstance3D?[n];
         _sweepL = new MeshInstance3D[n]; _sweepR = new MeshInstance3D[n];
         _line = new MeshInstance3D[n]; _plank = new MeshInstance3D[n]; _pennant = new MeshInstance3D[n];
@@ -85,7 +88,10 @@ public partial class RiverBoats
         if (live) _lastLoaded[i] = v.Loaded;
         bool lying = live && f.Lag < 0.08 && speed < 0.2 && v.Phase is BoatPhase.Moored or BoatPhase.Waiting;
         // Oars and sweeps: shipped while it lies still, out and sweeping otherwise (holding station: slow strokes).
-        _ship[i] = Ease(_ship[i], lying ? 1f : 0f, 1.1f, dt);
+        // A barge ships its long sweeps along the hull where boats lie (the quay and the posts) or when another boat is
+        // near abreast: the river is too narrow for sweeps and a passing boat.
+        bool shipNow = lying || (barge && (f.Y > _river!.ReachTop - 2 && f.Y < _river.ReachBottom + 4 || NearAbreast(i)));
+        _ship[i] = Ease(_ship[i], shipNow ? 1f : 0f, 1.1f, dt);
         _stroke[i] = (_stroke[i] + (float)dt * (0.45f + 0.32f * speed) * MathF.Tau) % (MathF.Tau * 64f);
         float sw = MathF.Sin(_stroke[i]), amp = (0.15f + 0.3f * s01) * (1 - _ship[i]);
         if (_oarL[i] is { } ol && _oarR[i] is { } or)
@@ -147,6 +153,24 @@ public partial class RiverBoats
     /// <summary>The mooring line from the bow to the berth's bollard, and the gangplank from the gunwale to the quay.</summary>
     private void Moorings(Town t, int i, BoatView v, BoatFollower f, bool live, double dt)
     {
+        // A boat waiting for a berth lies on a line to its post.
+        bool atPost = live && v.Phase == BoatPhase.Waiting && f.Slot >= 0 && f.Lag < 0.1 && f.Speed < 0.3;
+        if (atPost || (f.Phase == BoatPhase.Waiting && _lineA[i] > 0.01f) || (_postLine[i] && _lineA[i] > 0.01f))
+        {
+            _postLine[i] = true;
+            _lineA[i] = Ease(_lineA[i], atPost ? 1f : 0f, 1.2f, dt);
+            _plankA[i] = Ease(_plankA[i], 0f, 2f, dt);
+            _plank[i].Visible = _plankA[i] > 0.01f;
+            _line[i].Visible = _lineA[i] > 0.01f && Landing.PostPoint(f.Slot, out _);
+            if (_line[i].Visible && Landing.PostPoint(f.Slot, out var post))
+            {
+                float h2 = (float)(barge(i) ? BargeLength : RowLength) * Cell / 2f;
+                var bow2 = _boat[i].Position + _boat[i].Basis * new Vector3(0, 0.9f, h2 * 0.85f);
+                Span(_line[i], bow2, bow2.Lerp(post, _lineA[i]), 1.6f);
+            }
+            if (_lineA[i] <= 0.01f) _postLine[i] = false;
+            return;
+        }
         int k = f.Berth;
         bool atQuay = live && k >= 0 && v.Phase == BoatPhase.Moored && f.Lag < 0.1 && f.Speed < 0.3;
         bool soon = LeavingSoon(i, v);
@@ -163,20 +187,33 @@ public partial class RiverBoats
         {
             var bow = pos + basis * new Vector3(-beam * 0.5f, 0.9f, half * 0.8f);
             var end = bow.Lerp(bollard, _lineA[i]);
-            Span(_line[i], bow, end, 1f);
+            Span(_line[i], bow, end, 1.6f);
         }
         if (_plank[i].Visible)
         {
             var side = pos + basis * new Vector3(-beam * 0.9f, barge(i) ? 1.2f : 0.85f, barge(i) ? -0.3f : 0.4f);
             // Raised (standing up from the gunwale) to lying across to the quay's edge.
+            // Short: from the gunwale straight across to the quay's face (never a plank over open water: once the gap is
+            // wider than a plank it is taken in at once).
             var across = edge - side;
-            var up = new Vector3(0, across.Length(), 0);
+            across.Z = 0;
+            float span = across.Length();
+            if (span > 2.4f) { _plankA[i] = 0; _plank[i].Visible = false; return; }
+            var up = new Vector3(0, Math.Max(0.6f, span), 0);
             var dir = up.Lerp(across, _plankA[i]);
-            Span(_plank[i], side, side + dir.Normalized() * across.Length(), 1f, lengthIs: 2.2f);
+            Span(_plank[i], side, side + dir.Normalized() * Math.Max(0.6f, span), 1f, lengthIs: 2.2f);
         }
     }
 
     private bool barge(int i) => _barged[i];
+
+    private bool NearAbreast(int i)
+    {
+        var fi = _f[i];
+        for (int j = 0; j < _f.Length; j++)
+            if (j != i && _on[j] && Math.Abs(_f[j].Y - fi.Y) < (fi.Length + _f[j].Length) / 2 + 2.0) return true;
+        return false;
+    }
 
     /// <summary>A line or plank model laid from a to b (its length along +X in the model, lengthIs metres long).</summary>
     private static void Span(MeshInstance3D mi, Vector3 a, Vector3 b, float thick, float lengthIs = 1f)

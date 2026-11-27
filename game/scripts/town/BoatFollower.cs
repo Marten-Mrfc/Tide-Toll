@@ -42,6 +42,7 @@ public sealed class BoatFollower
     public double YieldTime;
     /// <summary>Like <see cref="Cap"/>, for keeping clear of a boat ahead: never given up after MaxYield.</summary>
     public double HardCap = double.MaxValue;
+    private double _stopAt = -1;
     public const double MaxYield = 5.0;
 
     public BoatFollower(CourseRiver r)
@@ -221,9 +222,18 @@ public sealed class BoatFollower
         // Giving way lasts at most MaxYield seconds at a time (then it goes on: the other boat has had its chance).
         Yielding = !gone && Cap < tgt && YieldTime < MaxYield;
         YieldTime = Yielding ? YieldTime + dt : Math.Max(0, YieldTime - dt * 0.5);
-        if (Yielding) tgt = Math.Min(tgt, Math.Max(Cap, SAlong + Speed * Speed / (2 * _k.Brake)));
+        // Holding: it brakes to a stop point fixed when the hold began (its stopping distance then), never re-reckoned
+        // (a point always one stopping distance ahead would never slow it).
+        bool hard = !gone && HardCap < tgt;
+        if (Yielding || hard)
+        {
+            if (_stopAt < 0) _stopAt = SAlong + Speed * Speed / (2 * _k.Brake);
+            tgt = Math.Min(tgt, Math.Max(hard ? HardCap : Cap, _stopAt));
+            Yielding = true;
+        }
+        else _stopAt = -1;
         // Keeping clear of the boat ahead in the same water holds however long it takes.
-        if (!gone && HardCap < tgt) { tgt = Math.Min(tgt, Math.Max(HardCap, SAlong + Speed * Speed / (2 * _k.Brake))); Yielding = true; }
+
         tgt = Math.Max(tgt, SAlong);
         double e = tgt - SAlong;
         P.Point(SAlong, out _, out _, out _, out double vcap);

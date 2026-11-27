@@ -19,6 +19,8 @@ public partial class RiverLanding : Node3D
     public const float Cell = TownGround.Cell;
     /// <summary>How far the quay's water face stands out over the water (metres; the course's CourseShape.QuayFace).</summary>
     public const float FaceOut = 0.7f;
+    /// <summary>The berth signs' size (the review: about three times the first one's).</summary>
+    public const float SignScale = 1.6f;
     private TownDriver _drv = null!;
     private RiverBoats _boats = null!;
     private RiverPlan? _plan;
@@ -38,6 +40,10 @@ public partial class RiverLanding : Node3D
     private readonly Texture2D?[] _goodIcon = new Texture2D?[6];
 
     public bool Built => _root != null;
+    private MeshInstance3D? _deck;
+    private float _grow = -1;
+    /// <summary>For tests: 0 the one-berth quay, 1 the two-berth quay (it grows when the second berth is bought).</summary>
+    public float QuayGrown => Math.Max(0, _grow);
     public bool Shown => _root != null && _root.Visible;
 
     public void Init(TownDriver drv, RiverBoats boats) { _drv = drv; _boats = boats; }
@@ -95,14 +101,84 @@ public partial class RiverLanding : Node3D
         // The deck: its model's x = 2.0 m is the water face; set FaceOut over the water.
         if (ModelLib.Has("quay-deck"))
         {
-            var deck = ModelLib.Instance("quay-deck", "Deck");
-            deck.Position = new Vector3(_edge + FaceOut - 2.0f, 0, _cz);
-            _root.AddChild(deck);
+            _deck = ModelLib.Instance("quay-deck", "Deck");
+            _deck.Position = new Vector3(_edge + FaceOut - 2.0f, 0, _cz);
+            _root.AddChild(_deck);
         }
         _green = Palette.Unlit(Palette.CastIronGreen); _thatch = Palette.Unlit(Palette.Thatch); _brick = Palette.Unlit(Palette.Brick);
         BuildYard(t, rp);
         for (int k = 0; k < 2; k++) BuildSign(k);
         BuildCrane(t);
+        BuildPosts();
+        BuildBerthStacks();
+    }
+
+    private readonly Node3D?[,] _berthStack = new Node3D?[2, 6];
+    private readonly float[,] _berthStackA = new float[2, 6];
+
+    /// <summary>Night 6 (review): by each berth, on the deck's land side, a low stack of the good its boat wants (the
+    /// same good as its sign), each good in its own look (quay-stack-*.glb).</summary>
+    private void BuildBerthStacks()
+    {
+        Good[] goods = { Good.Grain, Good.Flour, Good.Wool, Good.Cloth };
+        string[] model = { "quay-stack-grain", "quay-stack-flour", "quay-stack-wool", "quay-stack-cloth" };
+        for (int k = 0; k < 2; k++)
+            for (int g = 0; g < 4; g++)
+            {
+                if (!ModelLib.Has(model[g])) continue;
+                var n = new Node3D { Name = $"BerthStack{k}{goods[g]}", Position = new Vector3(_edge + FaceOut - 2.0f + 0.3f, 0.5f, _berthZ[k] + 1.3f), Rotation = new Vector3(0, MathF.PI / 2f, 0), Scale = Vector3.One * 0.01f, Visible = false };
+                n.AddChild(ModelLib.Instance(model[g], "Model"));
+                _root!.AddChild(n);
+                _berthStack[k, (int)goods[g]] = n;
+            }
+    }
+
+    private void BerthStacks(Town t, float delta)
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            int i = BoatFor(t, k);
+            Good want = i >= 0 ? t.Boat(i).Good : Good.None;
+            for (int g = 0; g < 6; g++)
+            {
+                var n = _berthStack[k, g];
+                if (n == null) continue;
+                _berthStackA[k, g] = Mathf.MoveToward(_berthStackA[k, g], (int)want == g ? 1f : 0f, delta * 1.5f);
+                n.Visible = _berthStackA[k, g] > 0.01f;
+                n.Scale = Vector3.One * Math.Max(0.01f, 0.75f * _berthStackA[k, g]);
+            }
+        }
+    }
+
+    private readonly Node3D?[] _post = new Node3D?[3];
+    private readonly Vector3[] _postAt = new Vector3[3];
+
+    /// <summary>Night 6 (review): a mooring post at each waiting place, on the near bank's water edge just ahead of where a
+    /// waiting boat's bow lies (quay-mooring-post.glb: three lashed piles).</summary>
+    private void BuildPosts()
+    {
+        var c = _boats.Course!;
+        for (int k = 0; k < _post.Length; k++)
+        {
+            double top = c.PostTop(k, RiverBoats.RowLength);
+            double y = top - 0.15;
+            float x = (float)(c.WestMax(top, 0.4) + 0.2) * Cell;
+            _postAt[k] = new Vector3(x, 1.1f, (float)y * Cell);
+            if (!ModelLib.Has("quay-mooring-post")) continue;
+            var n = new Node3D { Name = "Post" + k, Position = new Vector3(x, 0, (float)y * Cell), Scale = Vector3.One * 1.3f };
+            n.AddChild(ModelLib.Instance("quay-mooring-post", "Model"));
+            _root!.AddChild(n);
+            _post[k] = n;
+        }
+    }
+
+    /// <summary>Where a waiting boat's line is made fast (the post's head, metres in the map's frame).</summary>
+    public bool PostPoint(int slot, out Vector3 at)
+    {
+        at = default;
+        if (_root == null || slot < 0 || slot >= _postAt.Length) return false;
+        at = _postAt[slot];
+        return true;
     }
 
     /// <summary>The yard: inside the landing's plot, behind the quay's kerb, two by two stacks (grain, flour, wool, cloth).</summary>
@@ -131,18 +207,19 @@ public partial class RiverLanding : Node3D
     /// south (the camera's side), the good's icon on it, a bar below, a brick mark in the corner for a request.</summary>
     private void BuildSign(int k)
     {
-        var s = new Node3D { Name = "Sign" + k, Position = new Vector3(_edge + FaceOut - 2.0f + 0.35f, 0.5f, _berthZ[k]), Scale = Vector3.One * 0.85f };
+        var s = new Node3D { Name = "Sign" + k, Position = new Vector3(_edge + FaceOut - 2.0f + 0.2f, 0.5f, _berthZ[k] - 1.5f), Scale = Vector3.One * SignScale };
         var wood = Palette.Matte(Palette.PackedEarth);
         for (int sx = -1; sx <= 1; sx += 2)
             s.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.14f, 1.3f, 0.14f), Material = wood }, Position = new Vector3(sx * 0.85f, 0.65f, 0) });
-        var board = new Node3D { Name = "Board", Position = new Vector3(0, 1.35f, 0), Rotation = new Vector3(-MathF.PI * 50f / 180f, 0, 0) };
+        // Night 6 (review): standing nearly upright (leaning back 25 degrees) toward the camera's side, large.
+        var board = new Node3D { Name = "Board", Position = new Vector3(0, 1.35f, 0), Rotation = new Vector3(-MathF.PI * 25f / 180f, 0, 0) };
         s.AddChild(board);
         board.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.1f, 1.5f, 0.1f), Material = Palette.Matte(Palette.Limewash) } });
         board.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.25f, 1.65f, 0.06f), Material = wood }, Position = new Vector3(0, 0, -0.04f) });
-        _icon[k] = new Sprite3D { Name = "Icon", Position = new Vector3(0, 0.2f, 0.07f), Shaded = false, DoubleSided = false, Modulate = new Color(1, 1, 1, 0) };
+        _icon[k] = new Sprite3D { Name = "Icon", Position = new Vector3(0, 0.15f, 0.07f), Shaded = false, DoubleSided = false, Modulate = new Color(1, 1, 1, 0) };
         board.AddChild(_icon[k]);
-        board.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.8f, 0.26f, 0.04f), Material = Palette.Unlit(Palette.Ink) }, Position = new Vector3(0, -0.5f, 0.06f) });
-        _bar[k] = new MeshInstance3D { Name = "Bar", Mesh = new BoxMesh { Size = new Vector3(1.7f, 0.18f, 0.04f) }, Position = new Vector3(0, -0.5f, 0.09f), MaterialOverride = _green, Scale = new Vector3(0.01f, 1, 1) };
+        board.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.0f, 0.34f, 0.04f), Material = Palette.Unlit(Palette.Ink) }, Position = new Vector3(0, -0.52f, 0.06f) });
+        _bar[k] = new MeshInstance3D { Name = "Bar", Mesh = new BoxMesh { Size = new Vector3(1.9f, 0.26f, 0.04f) }, Position = new Vector3(0, -0.52f, 0.09f), MaterialOverride = _green, Scale = new Vector3(0.01f, 1, 1) };
         board.AddChild(_bar[k]);
         _mark[k] = new MeshInstance3D { Name = "Request", Mesh = new CylinderMesh { TopRadius = 0.2f, BottomRadius = 0.2f, Height = 0.05f, Material = _brick }, Position = new Vector3(0.78f, 0.5f, 0.08f), Rotation = new Vector3(MathF.PI / 2f, 0, 0), Visible = false };
         board.AddChild(_mark[k]);
@@ -167,8 +244,20 @@ public partial class RiverLanding : Node3D
         _root!.Visible = _reveal > 0;
         if (!given) return;
         _root.Scale = new Vector3(1, Math.Max(0.05f, _reveal), 1);
+        // Night 6 (review): the quay shows the berths the town has: one berth's length until the second is bought,
+        // then it grows to two (the crane moves to stand between them).
+        float growTo = t.RiverTrackLevel(ShopItemKind.Berth) >= 1 ? 1f : 0f;
+        _grow = _grow < 0 ? growTo : Mathf.MoveToward(_grow, growTo, delta * 0.5f);
+        if (_deck != null)
+        {
+            _deck.Scale = new Vector3(1, 1, 0.5f + 0.5f * _grow);
+            _deck.Position = new Vector3(_deck.Position.X, 0, _cz - 4.5f * (1 - _grow));
+        }
+        if (_crane != null) _crane.Position = _craneAt + new Vector3(0, 0, -2.0f * (1 - _grow));
+        if (_sign[1] != null) _sign[1]!.Scale = Vector3.One * SignScale * Math.Max(0.01f, Math.Clamp(_grow * 2 - 1, 0, 1));
         Signs(t, delta);
         Yard(t, delta);
+        BerthStacks(t, delta);
         CraneFrame(t, delta);
     }
 
@@ -187,7 +276,7 @@ public partial class RiverLanding : Node3D
                     _signGood[k] = v.Good; _signBoat[k] = v.Id;
                     var tex = Icon(v.Good);
                     _icon[k]!.Texture = tex;
-                    if (tex != null) _icon[k]!.PixelSize = 1.0f / Math.Max(1, tex.GetHeight());
+                    if (tex != null) _icon[k]!.PixelSize = 1.05f / Math.Max(1, tex.GetHeight());
                     _mark[k]!.Visible = v.Request;
                 }
                 want = v.Want > 0 ? Math.Min(1f, v.Loaded / (float)v.Want) : 0;
@@ -199,7 +288,7 @@ public partial class RiverLanding : Node3D
             _icon[k]!.Modulate = new Color(1, 1, 1, _signA[k]);
             _barShown[k] = i >= 0 ? Mathf.MoveToward(_barShown[k], want, delta * 1.5f) : Mathf.MoveToward(_barShown[k], 0, delta * 2f);
             _bar[k]!.Scale = new Vector3(Math.Max(0.01f, _barShown[k]), 1, 1);
-            _bar[k]!.Position = new Vector3(-0.85f * (1 - _barShown[k]), -0.5f, 0.09f);
+            _bar[k]!.Position = new Vector3(-0.95f * (1 - _barShown[k]), -0.52f, 0.09f);
         }
     }
 
