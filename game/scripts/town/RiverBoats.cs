@@ -38,7 +38,6 @@ public partial class RiverBoats : Node3D
     private BoatPhase[] _seenPhase = Array.Empty<BoatPhase>();
     private Good[] _cargoGood = Array.Empty<Good>();
     private bool[] _on = Array.Empty<bool>(), _barged = Array.Empty<bool>();
-    private double _clock = double.NaN;
 
     /// <summary>For tests: where boat slot i is drawn (map cells), whether it is drawn, and its cargo pieces shown.</summary>
     public Vector2 Shown(int i) => i < _boat.Length ? new Vector2(_boat[i].Position.X / Cell, _boat[i].Position.Z / Cell) : default;
@@ -54,11 +53,12 @@ public partial class RiverBoats : Node3D
     public bool Moving(int i) => i < _wake.Length && _wake[i].Visible;
     /// <summary>For tests: the drawn boat's bow (the simulation's heading convention), course distance behind the
     /// simulation, speed (cells a second), and its follower.</summary>
-    public double ShownHeading(int i) => i < _f.Length ? _f[i].Heading : 0;
+    public double ShownHeading(int i) => i < DrawnHeading.Length ? DrawnHeading[i] : 0;
     public double Behind(int i) => i < _f.Length ? _f[i].Lag : 0;
     public BoatFollower? Follower(int i) => i < _f.Length ? _f[i] : null;
     public CourseRiver? Course => _river;
     public bool IsBarge(int i) => i < _barged.Length && _barged[i];
+    public bool On(int i) => i < _on.Length && _on[i];
     /// <summary>The drawbridge's leaf as drawn (RiverLayer sets it each frame; 1.2 fully up), and whether a drawn boat is
     /// at the bridge (so the drawn leaf stays up for it).</summary>
     public float BridgeShown = 1.2f;
@@ -73,6 +73,7 @@ public partial class RiverBoats : Node3D
         Landing = new RiverLanding { Name = "Landing" };
         AddChild(Landing);
         Landing.Init(drv, this);
+        drv.Stepped += OnTick;
     }
 
     /// <summary>The course for this town's river: the smoothed middle line, the water's edges per row, the berths and
@@ -104,6 +105,7 @@ public partial class RiverBoats : Node3D
         _sig = new int[n]; _cargoGood = new Good[n]; _seenId = new int[n]; _seenPhase = new BoatPhase[n];
         _on = new bool[n]; _barged = new bool[n];
         _f = new BoatFollower[n];
+        _px = new double[n]; _py = new double[n]; _ph = new double[n]; DrawnHeading = new double[n];
         BuildLife(n);
         for (int i = 0; i < n; i++)
         {
@@ -133,32 +135,96 @@ public partial class RiverBoats : Node3D
     public override void _Process(double delta)
     {
         var t = _drv.Town;
-        var rp = t.RiverPlan;
-        if (rp == null) { if (_boat.Length > 0) Build(0); _plan = null; return; }
-        if (!ReferenceEquals(rp, _plan) || _river == null) { MakeCourse(t, rp); Build(0); _clock = double.NaN; }
+        if (!Ready(t)) return;
         int n = t.BoatCount;
-        if (n != _boat.Length) Build(n);
         float a = _drv.Alpha;
-        // The drawing's clock: the simulation's time between its last two ticks, as the boats' places are interpolated.
-        double now = t.Time - TownRules.Dt * (1 - a);
-        double dt = double.IsNaN(_clock) ? 0 : now - _clock;
-        bool jump = dt < 0 || dt > MaxFollow;
-        _clock = now;
-        GiveWay(t);
-        for (int i = 0; i < n; i++) StepBoat(t, i, a, jump ? 0 : dt, jump, (float)delta);
+        // Ticks the driver ran without telling (a test's RunBot, a load): follow them now, on the same fixed steps,
+        // with the simulation's places as they are now (or jump there when it is too far).
+        if (t.Tick != _tickSeen)
+        {
+            long missed = t.Tick - _tickSeen;
+            bool jump = _tickSeen < 0 || missed < 0 || missed * TownRules.Dt > MaxFollow;
+            for (int i = 0; i < n; i++) Track(t, i, jump);
+            if (jump) { for (int i = 0; i < n; i++) if (_on[i] && t.Boat(i).Id >= 0 && t.Boat(i).Phase != BoatPhase.Gone) _f[i].Resync(t.Boat(i).Y); }
+            else for (long k = 0; k < missed * StepsPerTick; k++) SubStepAll(t, 1.0);
+            KeepPose(n);
+            _tickSeen = t.Tick;
+        }
+        for (int i = 0; i < n; i++) Draw(t, i, a, (float)delta);
         Landing.Frame(t, (float)delta);
+    }
+
+    /// <summary>The course is built and the arrays sized for this town's boats (a new river or a new count rebuilds).</summary>
+    private bool Ready(Town t)
+    {
+        var rp = t.RiverPlan;
+        if (rp == null) { if (_boat.Length > 0) Build(0); _plan = null; _tickSeen = -1; return false; }
+        if (!ReferenceEquals(rp, _plan) || _river == null) { MakeCourse(t, rp); Build(0); _tickSeen = -1; }
+        if (t.BoatCount != _boat.Length) { Build(t.BoatCount); _tickSeen = -1; }
+        return true;
     }
 
     /// <summary>The longest stretch of game time the drawn boats follow step by step; a longer jump (a test running the
     /// town ahead, a load) puts them where their course says at once.</summary>
     public const double MaxFollow = 20.0;
+    /// <summary>Fixed steps of the course per simulation tick (SubStep each).</summary>
+    public const int StepsPerTick = 2;
+    private long _tickSeen = -1;
+    private double[] _px = Array.Empty<double>(), _py = Array.Empty<double>(), _ph = Array.Empty<double>();
+    /// <summary>For tests: called after the boats have followed each simulation tick (the same at every frame rate).</summary>
+    public event Action? Ticked;
 
-    private void StepBoat(Town t, int i, float a, double dt, bool jump, float delta)
+    /// <summary>Night 6, round 3: every decision and every move of the drawn boats happens here, once per simulation
+    /// tick, on fixed steps of game time in a fixed order over the boats; frames only interpolate between the last two
+    /// ticks' places (as the simulation's own places are drawn). So 30, 60 and 120 frames a second play the same river.</summary>
+    private void OnTick()
+    {
+        var t = _drv.Town;
+        if (!Ready(t)) return;
+        int n = t.BoatCount;
+        if (_tickSeen >= 0 && t.Tick - _tickSeen != 1) { _tickSeen = t.Tick - 1; }
+        KeepPose(n);
+        for (int i = 0; i < n; i++) Track(t, i, _tickSeen < 0);
+        if (_tickSeen < 0) { for (int i = 0; i < n; i++) if (_on[i] && t.Boat(i).Phase != BoatPhase.Gone) _f[i].Resync(t.Boat(i).Y); KeepPose(n); }
+        else for (int k = 1; k <= StepsPerTick; k++) SubStepAll(t, k / (double)StepsPerTick);
+        ShipTick(t);
+        LeafTick(t);
+        _tickSeen = t.Tick;
+        Ticked?.Invoke();
+    }
+
+    private void KeepPose(int n)
+    {
+        if (_px.Length != n) { _px = new double[n]; _py = new double[n]; _ph = new double[n]; }
+        for (int i = 0; i < n; i++) { _px[i] = _f[i].X; _py[i] = _f[i].Y; _ph[i] = _f[i].Heading; }
+    }
+
+    /// <summary>One fixed step for every boat in order: give way, then follow toward the simulation's place u of the
+    /// way through the tick.</summary>
+    private void SubStepAll(Town t, double u)
+    {
+        int n = t.BoatCount;
+        GiveWay(t);
+        for (int i = 0; i < n; i++)
+        {
+            var f = _f[i];
+            if (!_on[i] || f.P.Count == 0) continue;
+            var v = t.Boat(i);
+            bool live = v.Phase != BoatPhase.Gone && v.Id >= 0 && v.Id == f.Id;
+            double simY = v.PrevY + (v.Y - v.PrevY) * u;
+            if (live) f.Step(SubStep, simY, false);
+            else if (!f.Done) f.Step(SubStep, simY, true);
+            if (f.Done) _on[i] = false;
+        }
+    }
+
+    /// <summary>New boats and the simulation's phase changes (each tick, in boat order).</summary>
+    private void Track(Town t, int i, bool jump)
     {
         var v = t.Boat(i);
         var f = _f[i];
         bool live = v.Phase != BoatPhase.Gone && v.Id >= 0;
-        double simY = v.PrevY + (v.Y - v.PrevY) * a;
+        double simY = v.Y;
         if (live && v.Id != _seenId[i])
         {
             bool barge = v.Kind == BoatKind.Barge;
@@ -170,6 +236,7 @@ public partial class RiverBoats : Node3D
             _seenId[i] = v.Id; _seenPhase[i] = v.Phase;
             ResetLife(i);
             _on[i] = true;
+            _px[i] = f.X; _py[i] = f.Y; _ph[i] = f.Heading;
         }
         else if (live && v.Phase != _seenPhase[i])
         {
@@ -182,27 +249,26 @@ public partial class RiverBoats : Node3D
             else f.Enter(v.Phase, v.Berth);
             _seenPhase[i] = v.Phase;
         }
+        if (!live && (!_on[i] || f.Done || f.P.Count == 0 || jump)) { _on[i] = false; _seenId[i] = v.Id; }
+    }
+
+    /// <summary>The frame: each boat drawn between its last two ticks' places, and everything on it eased.</summary>
+    private void Draw(Town t, int i, float a, float delta)
+    {
+        var v = t.Boat(i);
+        var f = _f[i];
         var b = _boat[i];
-        if (!live)
-        {
-            // Gone from the simulation: the drawn boat sails on to the end of its course (it is never ahead).
-            if (_on[i] && !f.Done && !jump && f.P.Count > 0 && _seenId[i] >= 0) Follow(f, simY, dt, true);
-            else { _on[i] = false; }
-            if (f.Done) _on[i] = false;
-            b.Visible = _on[i];
-            if (!_on[i]) { _seenId[i] = v.Id; return; }
-        }
-        else
-        {
-            if (jump) f.Resync(simY);
-            else Follow(f, simY, dt, false);
-            b.Visible = true;
-        }
+        bool live = v.Phase != BoatPhase.Gone && v.Id >= 0;
+        b.Visible = _on[i];
+        if (!_on[i]) return;
         bool isBarge = _barged[i];
         _row[i].Visible = !isBarge; _barge[i].Visible = isBarge;
-        b.Position = new Vector3((float)f.X * Cell, 0, (float)f.Y * Cell);
-        b.Rotation = new Vector3(0, TownVillagers.HeadingYaw(f.Heading), 0);
-        Life(t, i, v, f, live, dt, delta);
+        double x = _px[i] + (f.X - _px[i]) * a, y = _py[i] + (f.Y - _py[i]) * a;
+        double h = _ph[i] + BoatPath.Wrap(f.Heading - _ph[i]) * a;
+        b.Position = new Vector3((float)x * Cell, 0, (float)y * Cell);
+        b.Rotation = new Vector3(0, TownVillagers.HeadingYaw(h), 0);
+        DrawnHeading[i] = h;
+        Life(t, i, v, f, live, _drv.Paused ? 0 : delta * _drv.Speed, delta);
         if (!live) return;
         int sig = HashCode.Combine(v.Id, v.Loaded, v.Want, (int)v.Good);
         if (sig == _sig[i]) return;
@@ -212,13 +278,38 @@ public partial class RiverBoats : Node3D
         for (int k = 0; k < CargoSlots; k++) _cargo[i][k].Visible = k < show;
     }
 
-    private static void Follow(BoatFollower f, double simY, double dt, bool gone)
+    /// <summary>Per tick: a barge ships its sweeps where boats lie or when another boat is near abreast; oars are
+    /// shipped while a boat lies still.</summary>
+    private void ShipTick(Town t)
     {
-        if (dt <= 0) return;
-        int steps = (int)Math.Ceiling(dt / SubStep);
-        double h = dt / steps;
-        for (int k = 0; k < steps; k++) f.Step(h, simY, gone);
+        for (int i = 0; i < _f.Length; i++)
+        {
+            if (!_on[i]) continue;
+            var f = _f[i]; var v = t.Boat(i);
+            bool live = v.Phase != BoatPhase.Gone && v.Id == f.Id;
+            bool lying = live && f.Lag < 0.08 && f.Speed < 0.2 && v.Phase is BoatPhase.Moored or BoatPhase.Waiting;
+            bool shipNow = lying || (_barged[i] && (f.Y > _river!.ReachTop - 2 && f.Y < _river.ReachBottom + 4 || NearAbreast(i)));
+            _ship[i] = Mathf.MoveToward(_ship[i], shipNow ? 1f : 0f, 1.1f * (float)TownRules.Dt);
+        }
     }
+
+    private float _leaf, _leafPrev;
+    /// <summary>Per tick: the drawbridge's leaf as drawn: never lower than the simulation's, and up (or going up) while a
+    /// drawn boat is at the bridge.</summary>
+    private void LeafTick(Town t)
+    {
+        _leafPrev = _leaf;
+        float sim = (float)t.DrawbridgeAngle;
+        float rate = (float)(TownRules.Dt * 1.2 / Math.Max(0.5, t.LiftSeconds));
+        _leaf = Math.Max(sim, AtBridge ? Mathf.MoveToward(_leaf, 1.2f, rate) : Mathf.MoveToward(_leaf, sim, rate));
+        BridgeShown = _leaf;
+    }
+
+    /// <summary>The leaf as drawn this frame (between the last two ticks), never lower than the simulation's angle.</summary>
+    public float LeafShown(float a, float sim) => Math.Max(sim, _leafPrev + (_leaf - _leafPrev) * a);
+
+    /// <summary>For tests: the drawn (interpolated) bow of boat i.</summary>
+    public double[] DrawnHeading = Array.Empty<double>();
 
     /// <summary>Boats give way (drawing only): one coming in holds back while a boat ahead of it is pushing off or
     /// turning (until it has turned and gone into the far lane), and a moored boat waits to push off while one coming in

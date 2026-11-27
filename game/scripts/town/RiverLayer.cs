@@ -428,13 +428,9 @@ public partial class RiverLayer : Node3D
         // The drawbridge's leaf follows its angle (0 down .. 1.2 up), turning about the near bank.
         if (_lift != null)
         {
-            // Night 6 (boats review): the leaf stays up (or goes up) while a drawn boat, which sails behind the
-            // simulation's, is still at the bridge; it is never drawn lower than the simulation has it.
-            float sim = (float)t.DrawbridgeAngle;
-            float rate = dt * 1.2f / (float)Math.Max(0.5, t.LiftSeconds);
-            bool boat = _main.Boats.AtBridge;
-            LiftShown = instant ? sim : Math.Max(sim, boat ? Mathf.MoveToward(LiftShown, 1.2f, rate) : Mathf.MoveToward(LiftShown, sim, rate));
-            _main.Boats.BridgeShown = LiftShown;
+            // Night 6: the leaf as the boats draw it (RiverBoats.LeafTick, on the simulation's clock): never lower than
+            // the simulation's angle, and up while a drawn boat, which sails behind the simulation's, is at the bridge.
+            LiftShown = _main.Boats.LeafShown(_drv.Alpha, (float)t.DrawbridgeAngle);
             DrawbridgePose(LiftShown);
         }
         // The tide: the water's edge on the banks, eased a little so a load or a fast-forward does not jump.

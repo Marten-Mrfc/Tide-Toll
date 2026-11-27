@@ -15,6 +15,7 @@ namespace TideToll.Game;
 /// </summary>
 public partial class RiverBoats
 {
+    private float[] _shipShown = Array.Empty<float>();
     private float[] _stroke = Array.Empty<float>(), _ship = Array.Empty<float>(), _wakeA = Array.Empty<float>(), _lean = Array.Empty<float>();
     private float[] _lineA = Array.Empty<float>(), _plankA = Array.Empty<float>(), _pennantA = Array.Empty<float>(), _lastLoad = Array.Empty<float>();
     private double[] _lastHead = Array.Empty<double>();
@@ -33,7 +34,7 @@ public partial class RiverBoats
 
     private void BuildLife(int n)
     {
-        _stroke = new float[n]; _ship = new float[n]; _wakeA = new float[n]; _lean = new float[n];
+        _stroke = new float[n]; _ship = new float[n]; _shipShown = new float[n]; _wakeA = new float[n]; _lean = new float[n];
         _lineA = new float[n]; _plankA = new float[n]; _pennantA = new float[n]; _lastLoad = new float[n];
         _lastHead = new double[n]; _lastLoaded = new int[n]; _postLine = new bool[n];
         _oarL = new MeshInstance3D?[n]; _oarR = new MeshInstance3D?[n];
@@ -66,7 +67,7 @@ public partial class RiverBoats
 
     private void ResetLife(int i)
     {
-        _stroke[i] = 0; _ship[i] = 0; _wakeA[i] = 0; _lean[i] = 0; _lineA[i] = 0; _plankA[i] = 0; _pennantA[i] = 0;
+        _stroke[i] = 0; _ship[i] = 0; _shipShown[i] = 0; _wakeA[i] = 0; _lean[i] = 0; _lineA[i] = 0; _plankA[i] = 0; _pennantA[i] = 0;
         _lastHead[i] = _f[i].Heading; _lastLoaded[i] = 0; _lastLoad[i] = 1;
         _line[i].Visible = false; _plank[i].Visible = false; _wake[i].Visible = false; _pennant[i].Visible = false;
     }
@@ -88,25 +89,24 @@ public partial class RiverBoats
         if (live) _lastLoaded[i] = v.Loaded;
         bool lying = live && f.Lag < 0.08 && speed < 0.2 && v.Phase is BoatPhase.Moored or BoatPhase.Waiting;
         // Oars and sweeps: shipped while it lies still, out and sweeping otherwise (holding station: slow strokes).
-        // A barge ships its long sweeps along the hull where boats lie (the quay and the posts) or when another boat is
-        // near abreast: the river is too narrow for sweeps and a passing boat.
-        bool shipNow = lying || (barge && (f.Y > _river!.ReachTop - 2 && f.Y < _river.ReachBottom + 4 || NearAbreast(i)));
-        _ship[i] = Ease(_ship[i], shipNow ? 1f : 0f, 1.1f, dt);
+        // (the ship state is decided per tick, RiverBoats.ShipTick; drawn eased toward it)
+        _shipShown[i] = Ease(_shipShown[i], _ship[i], 1.5f, delta);
+        float ship = _shipShown[i];
         _stroke[i] = (_stroke[i] + (float)dt * (0.45f + 0.32f * speed) * MathF.Tau) % (MathF.Tau * 64f);
-        float sw = MathF.Sin(_stroke[i]), amp = (0.15f + 0.3f * s01) * (1 - _ship[i]);
+        float sw = MathF.Sin(_stroke[i]), amp = (0.15f + 0.3f * s01) * (1 - ship);
         if (_oarL[i] is { } ol && _oarR[i] is { } or)
         {
-            ol.Rotation = new Vector3(0.1f * MathF.Max(0, MathF.Cos(_stroke[i])) * (1 - _ship[i]), Mathf.Lerp(amp * sw, -0.87f, _ship[i]), 0);
-            or.Rotation = new Vector3(0.1f * MathF.Max(0, MathF.Cos(_stroke[i])) * (1 - _ship[i]), Mathf.Lerp(-amp * sw, 0.87f, _ship[i]), 0);
+            ol.Rotation = new Vector3(0.1f * MathF.Max(0, MathF.Cos(_stroke[i])) * (1 - ship), Mathf.Lerp(amp * sw, -0.87f, ship), 0);
+            or.Rotation = new Vector3(0.1f * MathF.Max(0, MathF.Cos(_stroke[i])) * (1 - ship), Mathf.Lerp(-amp * sw, 0.87f, ship), 0);
         }
         _sweepL[i].Visible = barge; _sweepR[i].Visible = barge;
         if (barge)
         {
             // Sweeps lie aft along the hull when shipped; working, they trail out 25 degrees and swing slowly.
-            float bs = MathF.Sin(_stroke[i] * 0.6f) * 0.18f * (1 - _ship[i]);
-            float outA = Mathf.Lerp(0.42f, 0.05f, _ship[i]);
-            _sweepL[i].Rotation = new Vector3(0.12f * (1 - _ship[i]), -outA + bs, 0);
-            _sweepR[i].Rotation = new Vector3(0.12f * (1 - _ship[i]), outA - bs, 0);
+            float bs = MathF.Sin(_stroke[i] * 0.6f) * 0.18f * (1 - ship);
+            float outA = Mathf.Lerp(0.42f, 0.05f, ship);
+            _sweepL[i].Rotation = new Vector3(0.12f * (1 - ship), -outA + bs, 0);
+            _sweepR[i].Rotation = new Vector3(0.12f * (1 - ship), outA - bs, 0);
             _sweepL[i].Position = new Vector3(-1.45f - 2.6f * MathF.Sin(outA), 0.5f, 0.6f - 2.6f * MathF.Cos(outA));
             _sweepR[i].Position = new Vector3(1.45f + 2.6f * MathF.Sin(outA), 0.5f, 0.6f - 2.6f * MathF.Cos(outA));
         }
@@ -120,7 +120,7 @@ public partial class RiverBoats
         float fill = live && v.Want > 0 ? Math.Min(1f, v.Loaded / (float)v.Want) : (f.Phase == BoatPhase.Leaving ? Math.Min(1f, _lastLoaded[i] / Math.Max(1f, v.Want)) : 0);
         float draught = -(barge ? 0.28f : 0.16f) * fill + (f.Phase == BoatPhase.Leaving && fill < 0.999f ? 0.04f : 0);
         float bob = heavy * 0.05f * MathF.Sin(1.3f * tt + ph);
-        float surge = barge ? 0 : 0.09f * s01 * sw * (1 - _ship[i]);
+        float surge = barge ? 0 : 0.09f * s01 * sw * (1 - ship);
         _float[i].Position = new Vector3(0, draught + bob, surge);
         _float[i].Rotation = new Vector3(heavy * 0.018f * MathF.Sin(1.1f * tt + ph * 2f), 0, heavy * 0.03f * MathF.Sin(0.9f * tt + ph) + _lean[i]);
         // The wake: grows with speed and fades in and out.
