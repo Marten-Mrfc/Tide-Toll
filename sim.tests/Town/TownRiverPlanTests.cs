@@ -66,7 +66,7 @@ public class TownRiverPlanTests
             if (rp.FootRow + 1 >= rp.BerthY[0] - 1) Fail("footbridge not north of the berths");
             // n6 round 5 (was "the drawbridge south of the waiting places"): the waiting places are the mooring posts below
             // the drawbridge, clear of its passage, a barge's length apart, and the landing reach's gate below them on the map.
-            if (rp.WaitY[0] < rp.DrawRow + 1.35) Fail("waiting places not south of the drawbridge's passage");
+            if (rp.WaitY[0] < rp.DrawRow + 1.8) Fail("waiting places not south of the drawbridge's passage");
             for (int k = 1; k < rp.WaitY.Length; k++) if (rp.WaitY[k] < rp.WaitY[k - 1] + TownRulesRiver.BoatLength[1]) Fail("waiting places closer than a barge's length");
             if (TideToll.Sim.Town.Town.GateOf(rp) >= m.Size) Fail($"the landing reach's gate off the map ({TideToll.Sim.Town.Town.GateOf(rp):0.0})");
             if (rp.FerryRow >= rp.BerthY[0] - 1) Fail("ferry rope across the boats' course");

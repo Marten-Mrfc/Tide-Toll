@@ -207,7 +207,7 @@ public partial class BoatsTest : TownTestBase
         int barges = 0, waiting = 0, moored = 0; bool held = false;
         // (round 5: the simulation holds a boat with its bow at the passage's edge, DrawRow + 1.35, until the leaf is up;
         // with one right of way in the landing reach the second boat held at the same time waits at the reach's gate)
-        double stopRow = t.RiverPlan!.DrawRow + 1.35;
+        double stopRow = t.RiverPlan!.DrawRow + 1.8;
         for (int i = 0; i < n; i++)
         {
             var v = t.Boat(i);

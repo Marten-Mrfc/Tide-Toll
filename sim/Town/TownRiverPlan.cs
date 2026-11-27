@@ -124,7 +124,7 @@ public static class TownRiverPlanner
                 foreach (int r in clear) if (r + 1.3 > top && r - 0.3 < top + barge) top = r + 1.3;
             return top;
         }
-        double post = PostClear(Math.Max(yL + 6.8, rp.DrawRow + 1.4));
+        double post = PostClear(Math.Max(yL + 6.8, rp.DrawRow + 1.85));
         for (int k = 0; k < 3; k++)
         {
             rp.WaitY[k] = post;

@@ -149,7 +149,7 @@ public class TownBoatTrafficTests
         {
             var t = new T(seed);
             var rp = TownRiverPlanner.Build(t.Plan);
-            Assert.True(rp.WaitY[0] >= rp.DrawRow + 1.35, $"seed {seed}: post 0 at {rp.WaitY[0]} below the drawbridge ({rp.DrawRow})");
+            Assert.True(rp.WaitY[0] >= rp.DrawRow + 1.8, $"seed {seed}: post 0 at {rp.WaitY[0]} below the drawbridge ({rp.DrawRow})");
             for (int k = 1; k < rp.WaitY.Length; k++)
                 Assert.True(rp.WaitY[k] >= rp.WaitY[k - 1] + TownRulesRiver.BoatLength[1] + 0.6 - 1e-9, $"seed {seed}: post {k} a barge's length below the one above");
             Assert.True(rp.BerthY[1] - rp.BerthY[0] >= TownRulesRiver.BoatLength[1], $"seed {seed}: berths a barge's length apart");

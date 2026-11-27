@@ -37,8 +37,8 @@ public sealed partial class Town
     /// waiting at the gate.</summary>
     private double ReachRelease => ReachGate + TownRulesRiver.BoatLength[1] + 0.3;
     /// <summary>Rows of the drawbridge's passage: the leaf's footprint and a margin each side.</summary>
-    public double PassTop => RiverPlan!.DrawRow - 0.35;
-    public double PassBottom => RiverPlan!.DrawRow + 1.35;
+    public double PassTop => RiverPlan!.DrawRow - 0.8;
+    public double PassBottom => RiverPlan!.DrawRow + 1.8;
 
     /// <summary>The lane's X at row y for a hull of this half beam: up (the near side) or down (the far side), kept off
     /// the banks where the river is narrow.</summary>
