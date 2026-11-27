@@ -463,3 +463,14 @@ Looked at every frame of both sheets, and at wait 4 and wait 12 close at full si
 ### Note on the lock
 At 18:04 my run took the heavy-run lock; when it ended, `rmdir` found it already gone (someone else removed it while my
 run held it). I removed no one's lock.
+
+### Final results (committed state, 18:18 to 18:20, under the lock)
+- sim.tests: 293 passed, 0 failed.
+- game-river: RIVER PASS.
+- game-boats: FAIL at 60/30/120 on the same two items at every rate ("boats trace: 8611 places compared, largest
+  difference 0.0000 cells, 0 differ"): the one overlap event (45 / 22 / 91 frames: a barge going out astern passing a
+  barge waiting at the reach's gate where the river runs aslant) and "a boat held below the drawbridge with another
+  behind it" (0 frames; 2422 / 1210 / 4848 frames of a boat held at the leaf). Sheet distances, banks, leaf, villagers on
+  the leaf, crane, allocation: pass.
+- Not run this round: game-build's other steps (smoke, town, perf, playthrough, layout, motion, work, work-places, save,
+  ink, people); the strips were not retaken after the clearance change.
