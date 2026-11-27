@@ -355,6 +355,7 @@ Small things the town dresses itself with. They cost nothing and do nothing.
 
 - First age: `LevelRenown` for levels 14 to 16 is 52000, 84000, 160000 (were 48000, 74000, 140000), and the charter needs at least `TownRules.CharterMinutes` (10) of the town's best coin rate above the renown held at level 15, fixed when level 15 is reached (`TownState.CharterRenown`, `Town.LevelRenownOf(n)`). A town that is slow to level 15 meets the table's number as before.
 - Second age: each river level's renown is fixed when the level before it is reached, in minutes of the best coin rate then (`RiverState.LevelAt`); `LevelRenown` minutes are 0.64 of rules v3's. A version 3 save from before keeps the old ring-time scale.
+- n7 retune (replaces the line above): a river level's renown above the ring is `RenownScale` (the best coin rate at the ring, at least 2000) x `TownRulesRiver.LevelCurve(i)` (the `LevelRenown` steps, each times `LevelGrowth` 1.4 per level before it, all times `LevelMinutesScale` 1.05), and that renown above the ring eases by `LevelEase` (0.06) a minute from the ring (`RiverState.EaseFrom`): `RiverLevelRenown(n)` and `NextLevelRenown` fall slowly while the town waits for a level. Nothing earned after the ring moves a level. `RiverState.LevelAt` still holds each level's renown before the ease; a save from before keeps the values it had set, and its ease starts when it is played on (`EaseFrom` -1 in it). See `docs/plans/n7/retune-progress.md`.
 - The landing's opening: the first boat 5 s after the ring (`FirstBoatAfter`), and until the first `OpeningBoats` (8) boats are served, boats pay `OpeningPremium` (1.6) times more (`Town.OpeningTrade`). Boats still come only at high water.
 
 ### The game builders' wishes
@@ -381,3 +382,10 @@ Something cheap is always on sale in the first age, so a player who buys wheneve
 ### Not done
 
 - Villagers housed in the riverside and far-bank cottages still keep a first-age cottage as their errand home (decision 6 of the green pass is not built; green pass 2 left it out too: not safe to build and test in its time box).
+
+## Added for villagers as people (n7 step 1)
+
+- `VillagerView` also has `Dir` (+1 walking A to B, -1 B to A), `Stage`, `Slot` (work spot, -1 none), `WorkLeft` (seconds), `Leaning`, `Trips`, `Earned`, `RiverHome` (-1 unless a river cottage), `OnRiver`. Output only.
+- `town.VillagerName(i)`: a plain given name, with a by-name when an earlier villager has it ("Wat the younger"); kept once made. `Town.VillagerNameOf(seed, id)`, `Town.LeaningOf(seed, id)` and `town.VillagerLeaning(i)` are pure functions of the seed and the number (never saved). `Leaning`: None, Water, Grain, Flour, Wool, Cloth; `Town.LeaningOfJob(job)`.
+- Rule: a villager's own kind of work counts `TownRules.LeanBonus` (10 percent) more in its choice. The mill's expected wait counts flour pickers still at or on the way to the field; the pasture's and the weaver's waits count those whose itinerary still has work there.
+- Save: `VillagerState.Trips` and `Earned` (missing in an older save: 0); the version numbers stay 2 and 3.
