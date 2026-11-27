@@ -59,10 +59,6 @@ public partial class RiverBoats : Node3D
     public CourseRiver? Course => _river;
     public bool IsBarge(int i) => i < _barged.Length && _barged[i];
     public bool On(int i) => i < _on.Length && _on[i];
-    /// <summary>The drawbridge's leaf as drawn (RiverLayer sets it each frame; 1.2 fully up), and whether a drawn boat is
-    /// at the bridge (so the drawn leaf stays up for it).</summary>
-    public float BridgeShown = 1.2f;
-    public bool AtBridge { get; private set; }
 
     public void Init(TownDriver drv)
     {
@@ -204,7 +200,7 @@ public partial class RiverBoats : Node3D
     private void SubStepAll(Town t, double u)
     {
         int n = t.BoatCount;
-        GiveWay(t);
+        Traffic(t);
         for (int i = 0; i < n; i++)
         {
             var f = _f[i];
@@ -235,6 +231,7 @@ public partial class RiverBoats : Node3D
             if (simY < t.Plan.Map.Size - 0.5 || jump) f.Resync(simY);
             _seenId[i] = v.Id; _seenPhase[i] = v.Phase;
             ResetLife(i);
+            WaitReset(i);
             _on[i] = true;
             _px[i] = f.X; _py[i] = f.Y; _ph[i] = f.Heading;
         }
@@ -291,158 +288,6 @@ public partial class RiverBoats : Node3D
             bool shipNow = lying || (_barged[i] && (f.Y > _river!.ReachTop - 2 && f.Y < _river.ReachBottom + 4 || NearAbreast(i)));
             _ship[i] = Mathf.MoveToward(_ship[i], shipNow ? 1f : 0f, 1.1f * (float)TownRules.Dt);
         }
-    }
-
-    private float _leaf, _leafPrev;
-    /// <summary>Per tick: the drawbridge's leaf as drawn: never lower than the simulation's, and up (or going up) while a
-    /// drawn boat is at the bridge.</summary>
-    private void LeafTick(Town t)
-    {
-        _leafPrev = _leaf;
-        float sim = (float)t.DrawbridgeAngle;
-        float rate = (float)(TownRules.Dt * 1.2 / Math.Max(0.5, t.LiftSeconds));
-        // Nobody is drawn on a raised leaf: with a villager on the bridge (the simulation lets walkers on once its own
-        // leaf is down) it is held up only for a drawn boat already under it; boats coming hold short of it meanwhile.
-        // A villager coming to the bridge (within three cells of its ends) brings the leaf down in good time (0.8 s), and
-        // boats hold short of it meanwhile.
-        bool walker = WalkerOnBridge(t, 3.0);
-        bool keepUp = AtBridge && (!walker || BoatUnderLeaf);
-        float down = walker ? (float)(TownRules.Dt * 1.2 / 0.8) : rate;
-        _leaf = Math.Max(sim, keepUp ? Mathf.MoveToward(_leaf, 1.2f, rate) : Mathf.MoveToward(_leaf, sim, down));
-        BridgeShown = _leaf;
-    }
-
-    /// <summary>For tests: whether a villager stands on the drawbridge's span (map cells), and whether a drawn boat is
-    /// under the leaf now.</summary>
-    public bool WalkerOnBridge(Town t, double margin = 0)
-    {
-        int dr = _river?.Shape.DrawRow ?? -1;
-        if (dr < 0 || !t.CrossingExists(RiverLinkKind.Drawbridge)) return false;
-        double w = _river!.WestAt(dr + 0.5) - 0.3 - margin, e = _river.EastAt(dr + 0.5) + 0.3 + margin;
-        for (int i = 0; i < t.VillagerCount; i++)
-        {
-            var v = t.Villager(i);
-            if (v.Y > dr - 0.2 - margin * 0.5 && v.Y < dr + 1.2 + margin * 0.5 && v.X > w && v.X < e) return true;
-        }
-        return false;
-    }
-    public bool BoatUnderLeaf { get; private set; }
-
-    /// <summary>The leaf as drawn this frame (between the last two ticks), never lower than the simulation's angle.</summary>
-    public float LeafShown(float a, float sim) => Math.Max(sim, _leafPrev + (_leaf - _leafPrev) * a);
-
-    /// <summary>For tests: the drawn (interpolated) bow of boat i.</summary>
-    public double[] DrawnHeading = Array.Empty<double>();
-
-    /// <summary>Boats give way (drawing only): one coming in holds back while a boat ahead of it is pushing off or
-    /// turning (until it has turned and gone into the far lane), and a moored boat waits to push off while one coming in
-    /// is close below it. Each holds where it is (braking), behind the simulation as the course allows.</summary>
-    private void GiveWay(Town t)
-    {
-        int n = _f.Length;
-        if (_held.Length != n) _held = new bool[n];
-        for (int i = 0; i < n; i++) { _f[i].Cap = double.MaxValue; _f[i].HardCap = double.MaxValue; }
-        if (_river == null) return;
-        // The drawbridge: a drawn boat near it keeps (or puts) the drawn leaf up; one coming to it while the leaf is not
-        // fully up holds short of it (bow 0.15 cells off the leaf's row) until it is.
-        int dr = _river!.Shape.DrawRow;
-        bool at = false, underAny = false;
-        for (int i = 0; i < n && dr >= 0; i++)
-        {
-            var fi = _f[i];
-            if (!_on[i] || fi.P.Count == 0 || fi.Done) continue;
-            double half = fi.Length / 2, stop = fi.Speed * fi.Speed / 8.0 + 0.5;
-            bool up = fi.OutAt < 0;
-            double front = up ? fi.Y - half : fi.Y + half;                       // the end that leads (astern: the stern)
-            double toLeaf = up ? front - (dr + 1.15) : (dr - 0.15) - front;     // distance to stop short of the leaf
-            bool under = fi.Y + half > dr - 0.2 && fi.Y - half < dr + 1.2;
-            if (under || (toLeaf > -0.2 && toLeaf < 4.0 + stop)) at = true;
-            // (a boat too close to stop short of the leaf counts as under it: the leaf stays up for it)
-            if (under || (toLeaf >= -0.2 && toLeaf < fi.Speed * fi.Speed / 8.0 + 0.3)) underAny = true;
-            if (!under && toLeaf >= 0 && toLeaf < 3.0 + stop && BridgeShown < 1.15f) fi.HardCap = Math.Min(fi.HardCap, fi.SAlong + toLeaf);
-        }
-        AtBridge = at;
-        BoatUnderLeaf = underAny;
-        for (int i = 0; i < n; i++)
-        {
-            var fi = _f[i];
-            bool held = false;
-            if (!_on[i] || fi.P.Count == 0 || fi.Done) { _held[i] = false; continue; }
-            for (int j = 0; j < n; j++)
-            {
-                if (j == i || !_on[j]) continue;
-                var fj = _f[j];
-                if (fj.P.Count == 0 || fj.Done) continue;
-                double gap = (fi.Length + fj.Length) / 2 + 1.2;
-                bool jIn = fj.OutAt < 0 && !fj.Yielding && (fj.Speed > 0.05 || fj.Lag > 0.05);
-                // A: i is coming in, j is ahead of it (north) and on its way out (pushing off or turning), or is leaving
-                // the berth i is going to and has not yet passed it: i holds.
-                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.Y < fi.Y + 0.5 && fj.OutProgress > 0 && fj.OutProgress < 1 && fi.Y - fj.Y < gap + 3.0)
-                    fi.Cap = fi.SAlong;
-                // A2: j is leaving the berth i is going to and has not passed it: i stays where it is (a waiting boat at
-                // its post) until j has gone by, however long.
-                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.Berth == fi.Berth && fi.Berth >= 0 && fj.Y < fi.Y + 0.5 && fi.Y - fj.Y < gap + 12.0 &&
-                    (fi.Speed < 0.05 || fi.HardCap < double.MaxValue || _held[i]))
-                { fi.HardCap = Math.Min(fi.HardCap, fi.SAlong); held = true; }
-                double stop = (fi.Speed * fi.Speed + fj.Speed * fj.Speed) / (2 * 4.0) + 0.5;
-                // H: whatever the way, a boat keeps a length off a boat ahead of it in its own path (by its actual bow and
-                // the way it moves: a barge going out moves astern). Head-on, the one coming in holds (the one going out has
-                // the way); two of a kind, the later in the list holds.
-                if (Ahead(fi, fj, stop) && (!Ahead(fj, fi, stop) || Yields(i, j)))
-                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
-                // G: i is coming in (or slipping its post) and j is going out toward it or alongside it in water too narrow
-                // for both (closer across than both beams and 0.6): i holds until j has gone by.
-                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.OutProgress > 0 && fj.Y < fi.Y + 0.5 * (fi.Length + fj.Length) && fi.Y - fj.Y < gap + stop + 2.0 &&
-                    Math.Abs(fi.X - fj.X) < fi.Beam + fj.Beam + 0.6)
-                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
-                // J: i is going out and j is turning (or pushing off) near it: i holds until j's turn is done (a turning
-                // boat lies across the river); two turning at once, the later in the list holds.
-                if (fi.OutAt >= 0 && fj.OutAt >= 0 && fj.OutProgress > 0 && fj.OutProgress < 1 && Math.Abs(fi.Y - fj.Y) < gap + stop &&
-                    (fi.OutProgress >= 1 || fi.OutProgress <= 0 || i > j))
-                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
-                // I: the reach where boats lie is one lane wide for boats meeting (the lane up moves out past the lying
-                // boats): a boat coming up waits below it while a boat going out is still in it or above it.
-                double gate = _river!.ReachBottom + 3.0;
-                if (fi.OutAt < 0 && !fi.Done && fi.Y > gate && fi.Y - fi.Length / 2 - gate < 1.0 + stop && fj.OutAt >= 0 && fj.Y < gate + fj.Length / 2 + 1.0)
-                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
-                // F: two barges cannot pass each other in a bend of an 8 m river: one coming up holds while a barge going
-                // down is ahead of it and close (until it has gone by), where the course is straight enough to pass.
-                if (fi.OutAt < 0 && fj.OutAt >= 0 && fi.Beam > 0.5 && fj.Beam > 0.5 && fj.Y < fi.Y && fi.Y - fj.Y < fi.Length + 6.0 + stop)
-                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
-                // B: i lies at the quay or a post and is to leave; j is coming in through the reach where boats lie (the
-                // river is too narrow for a barge to pass another there) and is not itself holding: i waits to push off.
-                // (hard: it waits however long; a boat coming in goes on to its post or berth, out of the lane)
-                bool jMoving = fj.OutAt < 0 && (fj.Speed > 0.05 || fj.Lag > 0.05);
-                if (fi.OutAt >= 0 && fi.OutProgress <= 0 && jMoving && fj.Berth != fi.Berth && fj.Y > _river!.ReachTop && fj.Y < _river.ReachBottom + 4.0)
-                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
-                // C: i is on its way out (still above j) and j is coming up close below it: i waits.
-                // (only in the reach where the up lane moves out to pass the lying boats; elsewhere the lanes are apart)
-                if (fi.OutAt >= 0 && fi.OutProgress > 0 && jIn && fj.Y > fi.Y && fj.Y - fi.Y < gap + 3.0 && fj.Y < _river!.ReachBottom + 4.0)
-                    fi.Cap = fi.SAlong;
-            }
-            _held[i] = held;
-        }
-    }
-
-    private bool[] _held = Array.Empty<bool>();
-
-    /// <summary>Whether boat j lies ahead of boat i in i's path: ahead along the way i moves (its bow, or its stern going
-    /// astern), within both half-lengths, 0.8 cells and the stopping distance, and closer across than both beams and 0.3.</summary>
-    private static bool Ahead(BoatFollower fi, BoatFollower fj, double stop)
-    {
-        double ux = Math.Cos(fi.Heading), uy = Math.Sin(fi.Heading);
-        if (fi.Astern && fi.OutAt >= 0) { ux = -ux; uy = -uy; }
-        double dx = fj.X - fi.X, dy = fj.Y - fi.Y;
-        double along = dx * ux + dy * uy, across = Math.Abs(-dx * uy + dy * ux);
-        return along > 0 && along < (fi.Length + fj.Length) / 2 + 0.8 + stop && across < fi.Beam + fj.Beam + 0.3;
-    }
-
-    /// <summary>Head-on: which of two boats holds (i yields to j): the one coming in, else the later in the list.</summary>
-    private bool Yields(int i, int j)
-    {
-        bool iOut = _f[i].OutAt >= 0, jOut = _f[j].OutAt >= 0;
-        if (iOut != jOut) return !iOut;
-        return i > j;
     }
 
     /// <summary>The waiting place nearest where the simulation lies waiting.</summary>

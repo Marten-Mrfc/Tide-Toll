@@ -34,17 +34,21 @@ public sealed class BoatFollower
     /// <summary>Going out stern first (a barge: too long to turn in the river).</summary>
     public bool Astern;
     public const double CatchUp = 0.4;
-    /// <summary>The furthest along its course the boat may go this step (giving way to a boat turning ahead of it;
-    /// RiverBoats sets it each frame). It brakes for it, at most <see cref="CourseShape.Brake"/>.</summary>
-    public double Cap = double.MaxValue;
-    /// <summary>Whether it gave way in its last step (held back by <see cref="Cap"/>).</summary>
+    /// <summary>Whether it held in its last step (stopping at <see cref="HardCap"/>), and for how long.</summary>
     public bool Yielding;
     public double YieldTime;
     /// <summary>How long it has held lately (any hold; counts down at half speed once it goes on).</summary>
     public double HeldFor;
-    /// <summary>Like <see cref="Cap"/>, for keeping clear of a boat ahead: never given up after MaxYield.</summary>
+    /// <summary>The furthest along its course it may go (the traffic rule's stop point; RiverBoats sets it each step).</summary>
     public double HardCap = double.MaxValue;
-    public const double MaxYield = 5.0;
+    /// <summary>Where along its course the simulation's place puts it (before any hold): Lag is measured to it.</summary>
+    public double Want;
+    /// <summary>Lying at the end of its piece (moored at a berth or at a post), stopped, out of the channel.</summary>
+    public bool Lying => _hold && P.Count > 0 && SAlong >= P.S[_b - 1] - 0.05 && Speed < 0.05;
+    /// <summary>Lying or about to lie: the simulation has it moored or waiting (the piece ends where it lies).</summary>
+    public bool Holding => _hold;
+    /// <summary>Where its present piece of course starts (where it lay before the simulation sent it on).</summary>
+    public double PieceStart => P.Count > 0 ? P.S[Math.Min(_a, P.Count - 1)] : 0;
 
     public BoatFollower(CourseRiver r)
     {
@@ -224,20 +228,22 @@ public sealed class BoatFollower
         if (P.Count == 0 || dt <= 0) return;
         double tgt = gone ? P.End : P.Target(_a, _b, simY);
         if (_hold && !gone) tgt = P.S[_b - 1];
-        // Giving way lasts at most MaxYield seconds at a time (then it goes on: the other boat has had its chance).
-        // (a boat gone from the simulation, sailing out its course, gives way like any other)
-        Yielding = Cap < tgt && YieldTime < MaxYield;
-        YieldTime = Yielding ? YieldTime + dt : Math.Max(0, YieldTime - dt * 0.5);
-        // Holding (giving way, or keeping clear): it brakes as hard as it may (Brake) until it stands; it may not go on.
-        bool hard = HardCap < tgt;
+        Want = Math.Max(tgt, SAlong);
+        // Round 4: one hold only, the traffic rule's (RiverBoats.Traffic.cs): HardCap is the stop point of a right of
+        // way not yet given (the reach's gate, the drawbridge's stop point, a boat length behind the boat ahead, or where
+        // it lies). The boat eases to a stop at it (or as soon as it can, if it is closer than its braking distance).
+        bool hard = HardCap < tgt - 1e-9;
         bool brake = false;
-        if (Yielding || hard)
+        if (hard)
         {
-            tgt = Math.Min(tgt, SAlong + Speed * Speed / (2 * _k.Brake) + 1e-6);
-            Yielding = true;
-            brake = true;
+            double stopAt = SAlong + Speed * Speed / (2 * _k.Brake);
+            // closer than it can stop: it brakes as hard as it may; else it eases to a stop at the point
+            if (HardCap < stopAt - 1e-9) { tgt = Math.Min(tgt, stopAt); brake = true; }
+            else tgt = Math.Min(tgt, HardCap);
         }
-        HeldFor = brake ? HeldFor + dt : Math.Max(0, HeldFor - dt * 0.5);
+        Yielding = hard;
+        YieldTime = Yielding ? YieldTime + dt : 0;
+        HeldFor = hard ? HeldFor + dt : Math.Max(0, HeldFor - dt * 0.5);
         tgt = Math.Max(tgt, SAlong);
         double e = tgt - SAlong;
         P.Point(SAlong, out _, out _, out _, out double vcap);
@@ -263,7 +269,7 @@ public sealed class BoatFollower
             h = Heading + Math.Max(-_k.Turn * dt, Math.Min(_k.Turn * dt, dh));
         }
         _started = true;
-        X = x; Y = y; Heading = h; Lag = tgt - SAlong;
+        X = x; Y = y; Heading = h; Lag = Want - SAlong;
         if (gone && SAlong >= P.End - 1e-6) Done = true;
     }
 
@@ -277,6 +283,10 @@ public sealed class BoatFollower
         if (_hold) Heading = -Math.PI / 2;
         _started = true; Lag = 0;
     }
+
+    /// <summary>On its way out now (a boat the simulation sent away before it came alongside first sails on to its berth
+    /// or post, and only then out).</summary>
+    public bool GoingOut => OutAt >= 0 && SAlong >= OutS - 1e-6;
 
     /// <summary>0 before the way out, 0..1 through the push-off and the turning arc, 1 after.</summary>
     public double OutProgress => OutAt < 0 ? 0 : Math.Clamp((SAlong - OutS) / Math.Max(1e-6, ArcEndS - OutS), 0, 1);

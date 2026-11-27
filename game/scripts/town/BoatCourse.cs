@@ -78,7 +78,24 @@ public sealed class CourseRiver
     /// <summary>The row of waiting place slot's mooring post: a boat of this length lies with its bow at it.</summary>
     public double PostTop(int slot, double len)
     {
-        double top = LandingRow + Shape.PostFirst + slot * Shape.PostGap;
+        if (!Shape.ByBeam) return Clear(LandingRow + Shape.PostFirst + slot * Shape.PostGap, len);
+        // Round 4: each post a barge's length and a gap below the one above, whatever lies there (the slots' boats were
+        // drawn on top of each other when a barge and a rowboat took neighbouring posts near a crossing).
+        double top = Clear(LandingRow + Shape.PostFirst, len);
+        for (int k = 1; k <= slot; k++)
+        {
+            double above = k == 1 ? Clear(LandingRow + Shape.PostFirst, 4.25) : top;
+            top = Clear(Math.Max(LandingRow + Shape.PostFirst + k * Shape.PostGap, above + 4.25 + PostRoom), k == slot ? len : 4.25);
+        }
+        return top;
+    }
+
+    /// <summary>Rows between a lying boat's stern and the next post.</summary>
+    public const double PostRoom = 0.6;
+
+    /// <summary>The first row from <paramref name="top"/> down where a boat of this length lies on no crossing.</summary>
+    private double Clear(double top, double len)
+    {
         foreach (int r in Shape.ClearRows)
             if (r + 1.3 > top && r - 0.3 < top + len) top = r + 1.3;
         return top;
@@ -106,11 +123,29 @@ public sealed class CourseRiver
         return Smoothstep((y - (a - 2.5)) / 2.5) * (1 - Smoothstep((y - b) / 2.5));
     }
 
+    /// <summary>1 along the quay (both berths), easing off over five rows below it: there the way up keeps to the far
+    /// side, clear of a moored barge (the quay's face stands out into the water).</summary>
+    public double QuayAt(double y)
+    {
+        double a = BerthY[0] - 1.0, b = BerthY[1] + 2.5;
+        return Smoothstep((y - (a - 2.5)) / 2.5) * (1 - Smoothstep((y - b) / 5.0));
+    }
+
+    /// <summary>How far past the river's middle a boat's far side keeps in the landing reach (cells).</summary>
+    public const double FarSide = 1.75;
+
     public double Up(double y, double beam = 0.38)
     {
         double pinch = Shape.ByBeam ? Shape.Pinch - Math.Max(0, beam - 0.38) * 0.75 : Shape.Pinch;
         double upOff = Shape.ByBeam && beam > 0.5 ? Shape.UpOff * 0.88 * Straight(y) : Shape.UpOff;   // a barge keeps nearer the middle (more so in bends)
         double x = Middle(y) - (upOff + (pinch - upOff) * PinchAt(y));
+        // Round 4 (the game's): in the landing reach only one boat is under way at a time (RiverBoats.Traffic.cs), so the
+        // way up past the boats lying at the quay and the posts keeps to the far side: clear of a moored barge.
+        if (Shape.ByBeam)
+        {
+            double far = Math.Min(Middle(y) + FarSide - beam, EastMin(y, beam > 0.5 ? 2.1 : 1.05) - beam - 0.25);
+            x += Math.Max(0, far - x) * QuayAt(y);
+        }
         // (the game's: at the map's south edge the smoothed middle runs off the water; kept in it there)
         if (Shape.ByBeam && y > N - 12 && EdgeClamp)
         {
@@ -150,7 +185,9 @@ public sealed class CourseRiver
 
     /// <summary>The reach where boats lie (the quay and the posts) and the up lane moves out to pass them.</summary>
     public double ReachTop => BerthY[0] - 3.0;
-    public double ReachBottom => WaitY[WaitY.Length - 1] + 3.0;
+    /// <summary>Round 4 (the game's): the reach's gate lies below where the S in to the lowest post begins, so a boat
+    /// waiting at the gate lies in its lane.</summary>
+    public double ReachBottom => WaitY[WaitY.Length - 1] + (Shape.ByBeam ? Math.Max(3.0, Shape.SLen * 2.4 - 2.0) : 3.0);
 
     public double QuayX(int k, double beam) => WestAt(BerthY[k]) + (Shape.ByBeam ? Shape.QuayFace + beam + Shape.Clear : Shape.QuayIn);
 

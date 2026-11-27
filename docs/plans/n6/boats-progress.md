@@ -224,3 +224,98 @@ At 14:38 a command of mine whose first step failed (`mkdir` of the lock: someone
 
 ### Last change (15:20)
 A boat going out now waits at its berth (a hard hold) while a boat coming in moves through the reach; the rule that holds a boat coming in for one going out applies only once that one has started. game-boats at 60/30/120 afterwards: unchanged, the same overlap event (745 / 373 / 1491 frames), the leaf (36 / 18 / 70) and the walker (7 / 4 / 14). The barge in that event had already started out before the rowboat came into the reach.
+
+## Round 4 (the fresh builder, 15:22 to 16:20): one traffic rule; stopped at the drawbridge
+
+**Stopped before the deadline, as the brief says to when the one-rule design cannot be made to hold.** The rule holds
+between boats; the drawbridge's passage cannot be made both safe for villagers and passable in reasonable time with the
+simulation and the villagers' drawing unchanged. The event that breaks it, and why, are below. Nothing is merged; the
+other checks were not run.
+
+### The rule as built (`game/scripts/town/RiverBoats.Traffic.cs`; the old give-way rules A to J are gone)
+- **The landing reach** (rows `ReachTop` = upper berth minus 3 to `ReachBottom`, the gate, now below where the S in to
+  the lowest post begins: 58.75 to 97.88 in game-boats' town): one right of way. At most one boat is under way in it;
+  every other boat in it stands where it lies (its berth or post: the start of the piece of course the simulation has
+  given it). A boat that wants to move in it (come in at the gate, leave its berth or post, go from a post to a berth)
+  takes it when it is free and its berth or post is not still taken by another drawn boat; it gives it back when it
+  lies moored or is out past the gate. Order when several want it: a boat already under way (only after a jump), then
+  boats going out, then boats coming in, then the lower boat number. Boats below the gate stop with the bow at it.
+- **The drawbridge's passage** (between the stop points 0.15 cells either side of the leaf's footprint): one right of
+  way, asked for by the reach's holder only (the bridge lies inside the reach). Given only when the drawn leaf is fully up
+  and the boat can be through (its own course speeds, from where it is) before any villager could set foot on the span,
+  with the leaf's fall (0.8 s) and 0.4 s in hand. "Before any villager could": `SafeWindow` = the larger of (the time
+  the simulation itself keeps walkers off: while one of its boats is near, then its leaf's fall) and (the nearest
+  villager's distance to the span over the fastest walk seen); 0 when one is on the span. The drawn leaf stays up while a
+  hull is in the passage, rises ahead of the simulation's only when that whole lift fits the window, and otherwise comes
+  down to the simulation's angle.
+- **Villagers have the bridge** (the brief's choice): they walk where the simulation puts them; the drawn leaf is never
+  above the simulation's while a villager could be on it, and the boat holds at its stop point.
+- **Everywhere else:** two lanes; a boat keeps a boat length off any moving boat in its path (head on, the one coming in
+  holds); lying boats and boats at rest in the reach are out of the channel.
+- Every hold is one stop point (`BoatFollower.HardCap`) the boat eases to (it brakes hard only when the point is closer
+  than its braking distance; before, a hold re-set at the boat's own place each step let it creep on at speed).
+  `BoatFollower.Lag` is now measured to the simulation's place (it was to the held target, so a holding boat never
+  looked behind).
+- Geometry changed with it: the posts are each a barge length below the one above whatever lies there (a barge at
+  post 0 and a rowboat at post 1 were drawn on top of each other: barge posts 0 and 1 were both at 77.43); the way up
+  keeps to the far side along the quay (a rowboat going to the upper berth passed 1.08 cells off a barge moored at the
+  lower one).
+
+### What the runs say (game-boats, 30/60/120 fps, the code as committed)
+- The same river at every rate: "boats trace: 9318 places compared, largest difference 0.0000 cells, 0 differ".
+- Villager on a raised leaf: **0 frames** (round 3: 7/4/14). Hull under a lowered leaf: **0 frames** (36/18/70).
+- Overlaps: 54 / 27 / 106 frames (round 3: 745 / 373 / 1491). The first is right after the watch starts from the bot's
+  jump (two boats already under way in the reach) and a boat whose berth changed under it; I did not finish these.
+- Bank: 23 / 12 / 45 frames; sheet distances: 91 / 46 / 183 (sailing in near the quay's far-side lane, and boats queued
+  behind one that just stopped waiting).
+- The watch meets all five scenes (held at the bridge; two held there at once, one at the leaf and one at the reach's
+  gate; waiting while another lies moored; two barges; leaving while another comes in).
+- **Longest wait for a right of way: 126 s; most behind while waiting: 69 cells.** That is the failure.
+- game-river: FAIL, the same line as round 3: "boat 0 ... 24.60 cells behind, Arriving; drawn y 97.05 v 3.99, sim y
+  76.00, since wait never". The boat never waited for a right of way: it is sailing at the full catch-up speed, so
+  that fault is not the traffic rule's; its cause is still not found.
+- Simulation tests: 262 passed, 1 failed (`BoatCourseTests.GameCourseKeepsTheSheetsBounds(33)`: 3.18 cells behind
+  sailing; the far-side lane along the quay costs speed in the turn across).
+
+### Why it cannot hold (the event)
+In the town of game-boats the drawbridge (row 74) lies 11 rows below the landing, and the waiting posts must lie below
+it: between the lower berth's barge (to row 68.4) and the bridge's stop point (73.65) there is room for one barge or two
+rowboats, not three posts. The simulation's waiting places (rows 67.5 to 71.5) are all above the bridge. So every boat
+that waits at a post, and every boat delayed at the reach's gate behind another, has to cross the bridge when the
+simulation does not lift it. With villagers having the bridge, the drawn leaf can then go up only when no villager can
+reach the span in about 4 s; in this town that never happened in the whole watch (166 villagers stepped onto the span;
+for 100 s at a time a villager stands within the span's footprint at the bridgehead, `SafeWindow` 0). Every grant of
+the passage in the log falls in a lift of the simulation's own (angle 0.93 to 1.2). Those come only when a simulated
+boat passes, and not at all through most of low water (the tide is 240 s; boats come only at high water).
+The event: t = 3584.3, boat 1 takes the reach at the gate (y 99.0) and comes to the passage's lower stop point; it gets
+the passage at t = 3706.6, at the next lift of the simulation, 122 s later. All that time it holds the reach, so every
+other boat waits too (the 126 s). A berth turning over needs two crossings (the leaving boat down, the waiting one up)
+inside the one lift the simulation makes for the leaving boat, and a single right of way spends that lift on the first.
+
+The other choice (the boat has the leaf, villagers wait at the bridgehead) needs the villagers' drawing to hold them
+(`TownVillagers*`, another builder's files) or the simulation to: both are outside this brief. Options for the lead:
+(1) let the villagers' builder hold a drawn villager at the bridgehead while `RiverBoats.AtBridge` (the drawn leaf
+then stays up for a boat; the simulation's villager is then ahead of the drawn one for a few seconds); (2) waiting
+places above the bridge only (one barge or two rowboats), the rest queued in the lane below the bridge behind the leaf,
+crossing with the next lift of the simulation (the waits stay long at low water); (3) let the drawn leaf lift for boats
+and count the villager stepping onto the raised end as accepted (no).
+
+### Tests changed (old, new, why)
+- game-boats, give-way bounds: old "while a boat holds for another (and 6 s after) the along bounds do not apply, then
+  it must close the gap"; new "a boat waiting for a right of way (or queued behind one that is) may be any distance
+  behind, is never beyond its stop point and, once stopped, stands within half a cell of it; within
+  `RiverBoats.CatchUpTime` (15 s) after the wait it is back inside the sheet's bounds". Why: the brief.
+- game-boats, villager on the leaf: old "unless a drawn boat is under it"; new: no exception. Stricter.
+- game-boats, two held at the bridge: old "two drawn boats stopped within eight rows below the leaf"; new "... between the
+  leaf and six rows below the reach's gate". Why: with one right of way the second waits at the gate (row 97.9, 23 rows
+  below the bridge), not right behind the first.
+- game-river, the coarse along-the-course guard: old exemptions "holding now, held lately (`HeldFor`), or closing the
+  gap since the last check"; new: exactly `RiverBoats.WaitingForRight(i)` or `SinceWait(i) < CatchUpTime`, asked of the
+  boats' node. The bound's numbers are unchanged.
+- game-boats prints the river's geometry, a summary line (longest wait), and writes the passage's and the reach's events
+  to `build/check-logs/boats-events-FPS.txt`.
+
+### Shared files touched in round 4
+None outside the boats' own files (`RiverBoats*.cs`, `BoatFollower.cs`, `BoatCourse.cs`, `BoatsTest.cs`,
+`RiverTest.cs`'s boat guard, this file). `claude/prototype-1` was not merged in this round (it merges without conflict:
+checked with `git merge-tree`).
