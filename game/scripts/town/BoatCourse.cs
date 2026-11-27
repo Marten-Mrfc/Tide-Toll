@@ -109,7 +109,7 @@ public sealed class CourseRiver
     public double Up(double y, double beam = 0.38)
     {
         double pinch = Shape.ByBeam ? Shape.Pinch - Math.Max(0, beam - 0.38) * 0.75 : Shape.Pinch;
-        double upOff = Shape.ByBeam && beam > 0.5 ? Shape.UpOff * 0.88 : Shape.UpOff;   // a barge keeps nearer the middle
+        double upOff = Shape.ByBeam && beam > 0.5 ? Shape.UpOff * 0.88 * Straight(y) : Shape.UpOff;   // a barge keeps nearer the middle (more so in bends)
         double x = Middle(y) - (upOff + (pinch - upOff) * PinchAt(y));
         // (the game's: at the map's south edge the smoothed middle runs off the water; kept in it there)
         if (Shape.ByBeam && y > N - 12 && EdgeClamp)
@@ -128,7 +128,15 @@ public sealed class CourseRiver
         return m;
     }
     public double Down(double y, double beam = 0.38) =>
-        Middle(y) + (Shape.ByBeam && beam > 0.5 ? Shape.DownOff * 0.92 : Shape.DownOff);
+        Middle(y) + (Shape.ByBeam && beam > 0.5 ? Shape.DownOff * 0.92 * Straight(y) : Shape.DownOff);
+
+    /// <summary>1 where the river runs straight, down to 0.35 in its steepest bends (the middle line's slope across a
+    /// row): a long hull keeps nearer the middle there, so its bow and stern stay in the water.</summary>
+    public double Straight(double y)
+    {
+        double slope = Math.Abs(Middle(y + 1.5) - Middle(y - 1.5)) / 3.0;
+        return Math.Clamp(1.0 - slope * 1.1, 0.35, 1.0);
+    }
 
 
 

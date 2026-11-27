@@ -267,13 +267,17 @@ public partial class TownFeel
         Sound("gift-ring");
     }
 
+    private double _lastRipple = -10;
+
     private void Ripple(Vector3 at, int rings)
     {
-        if (!Room(rings, false)) return;
+        // Night 6 (boats review): one small, short ring at a time at the landing, never two crossing.
+        if (_now - _lastRipple < 1.2) return;
+        if (!Room(1, false)) return;
+        _lastRipple = _now;
         Started[(int)Reward.Ripple]++;
-        // Two rings on the water round the berth, wider than a moored boat (it would hide a smaller one): at their
-        // widest 7 m across, the band about 0.5 m wide.
-        for (int i = 0; i < rings; i++) Add(Kind.Ring, at + new Vector3(0, 0.05f, 0), Vector3.Zero, 0.9f, 1.8f, i == 0 ? WaterRing : WaterRing2, delay: i * 0.25f, grow: 1.8f);
+        // One ring on the water round the berth, smaller and shorter than before (it was two, 7 m across, 1.8 s).
+        Add(Kind.Ring, at + new Vector3(0, 0.05f, 0), Vector3.Zero, 0.6f, 1.0f, WaterRing, delay: 0f, grow: 1.0f);
         Sound("ripple");
     }
 

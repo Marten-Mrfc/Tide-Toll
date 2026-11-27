@@ -252,9 +252,9 @@ public sealed class BoatFollower
             vcap = Math.Min(vcap, Math.Sqrt(vl * vl + 2 * _k.Brake * (look - SAlong)));
         }
         double vstop = Math.Sqrt(Math.Max(0.0, 2 * _k.Brake * e));
-        // Far behind (it gave way to another boat, or dropped down astern) it may sail a little faster to catch up: up
-        // to CatchUp cells a second more (0.4 a tick at most), in proportion to how far it is behind beyond two cells.
-        double boost = _k.ByBeam ? Math.Clamp((Lag - 2.0) * 0.5, 0, CatchUp) : 0;
+        // Behind by more than most of its length (it gave way, held at the bridge, or dropped down astern) it sails a little
+        // faster to catch up: up to CatchUp cells a second more (0.4 a tick at most).
+        double boost = _k.ByBeam ? Math.Clamp((Lag - 0.8 * Length) * 0.6, 0, CatchUp) : 0;
         double vdes = Math.Min(vcap * (1 + boost / _k.VMax), Math.Min(vstop, _k.VMax + boost));
         Speed = vdes > Speed ? Math.Min(vdes, Speed + _k.Accel * dt) : Math.Max(vdes, Speed - _k.Brake * dt);
         SAlong = Math.Min(tgt, SAlong + Speed * dt);

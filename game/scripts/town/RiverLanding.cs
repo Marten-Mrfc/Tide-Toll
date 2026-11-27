@@ -59,6 +59,54 @@ public partial class RiverLanding : Node3D
         return $"{v.Good} {v.Loaded} of {v.Want}, time {TimeWord(v)}" + (v.Request ? ", request of " + v.Skipper : "");
     }
 
+    private Label3D? _tip;
+    private int _tipSig = int.MinValue;
+    /// <summary>For tests: the sign tooltip's text ("" when hidden).</summary>
+    public string TipText => _tip != null && _tip.Visible ? _tip.Text : "";
+    /// <summary>For tests: show the tooltip of berth k as if the pointer were on its sign (-1: the pointer decides).</summary>
+    public int TipForced = -1;
+
+    /// <summary>Night 6 (review): the words of a berth's sign when the pointer is on it: the good, how much of how much,
+    /// the time left, the skipper's name on a request. The text is built only when what it says changes.</summary>
+    private void SignTip(Town t)
+    {
+        int k = TipForced;
+        if (k < 0)
+        {
+            var cam = GetViewport()?.GetCamera3D();
+            if (cam != null)
+            {
+                var mp = GetViewport().GetMousePosition();
+                var o = cam.ProjectRayOrigin(mp); var d = cam.ProjectRayNormal(mp);
+                for (int j = 0; j < 2 && k < 0; j++)
+                {
+                    if (_sign[j] == null || !_sign[j]!.IsVisibleInTree()) continue;
+                    var c = _sign[j]!.GlobalPosition + new Vector3(0, 2.0f, 0);
+                    // distance from the sign's board to the pointer's ray
+                    var w = c - o; float along = w.Dot(d);
+                    if (along > 0 && (w - d * along).Length() < 2.0f * SignScale) k = j;
+                }
+            }
+        }
+        int i = k >= 0 ? BoatFor(t, k) : -1;
+        if (_tip == null)
+        {
+            _tip = new Label3D { Name = "SignTip", Visible = false, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 34, PixelSize = 0.022f,
+                Modulate = Palette.Ink, OutlineModulate = new Color(Palette.Paper, 0.95f), OutlineSize = 14, Font = UiKit.UiBold, NoDepthTest = true };
+            _root!.AddChild(_tip);
+        }
+        if (i < 0) { _tip.Visible = false; return; }
+        var v = t.Boat(i);
+        int sig = HashCode.Combine(k, v.Id, v.Loaded, v.Want, TimeWord(v).Length, v.Request);
+        if (sig != _tipSig)
+        {
+            _tipSig = sig;
+            _tip.Text = $"{v.Good}: {v.Loaded} of {v.Want}\nTime: {TimeWord(v)}" + (v.Request ? "\nRequest of " + v.Skipper : "");
+        }
+        _tip.Position = _sign[k]!.Position + new Vector3(0, 4.2f, 0);
+        _tip.Visible = true;
+    }
+
     private static string TimeWord(BoatView v)
     {
         double f = v.PatienceMax > 0 ? v.Patience / v.PatienceMax : 1;
@@ -256,6 +304,7 @@ public partial class RiverLanding : Node3D
         if (_crane != null) _crane.Position = _craneAt + new Vector3(0, 0, -2.0f * (1 - _grow));
         if (_sign[1] != null) _sign[1]!.Scale = Vector3.One * SignScale * Math.Max(0.01f, Math.Clamp(_grow * 2 - 1, 0, 1));
         Signs(t, delta);
+        SignTip(t);
         Yard(t, delta);
         BerthStacks(t, delta);
         CraneFrame(t, delta);

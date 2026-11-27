@@ -39,6 +39,7 @@ public partial class BoatsTest : TownTestBase
     private double _worstYield;
     private float _lastWheel;
     private readonly System.Collections.Generic.List<string> _trace = new();
+    private long _walkerOnLeaf;
     private long _holds, _twoBarges, _waitWhileMoored, _heldBehind;
     private readonly Vector2[] _ha = new Vector2[6], _hb = new Vector2[6], _hc = new Vector2[6];
     private string _firstFault = "";
@@ -120,15 +121,38 @@ public partial class BoatsTest : TownTestBase
         long boatBytes = end.Sum / Math.Max(1, end.Frames);
         Main.Driver.SetSpeed(4);
         await Watch(600);
+        // More of the river, so the watch meets two boats held at the drawbridge at once (the same length at every rate).
+        await Watch(900);
         Main.Driver.SetSpeed(1);
         // Let the last lift land, then count.
         Main.Driver.SetPaused(true);
         for (int f = 0; f < _fps * 5 && land.UnitsInFlight > 0; f++) await Frames(1);
+        // The sign's tooltip: the words for the boat at a berth (good, how much of how much, time left, request).
+        string tipWant = "";
+        for (int k = 0; k < 2 && tipWant.Length == 0; k++)
+        {
+            land.TipForced = k;
+            await Frames(2);
+            for (int i = 0; i < T.BoatCount; i++)
+            {
+                var v = T.Boat(i);
+                if (v.Berth == k && v.Phase is BoatPhase.Arriving or BoatPhase.Moored)
+                {
+                    tipWant = $"{v.Good}: {v.Loaded} of {v.Want}";
+                    Soft(land.TipText.StartsWith(tipWant) && land.TipText.Contains("Time: ") && (!v.Request || land.TipText.Contains(v.Skipper)),
+                        $"the sign's tooltip says the boat's wants ({land.TipText.Replace('\n', '/')} for {tipWant})");
+                }
+            }
+        }
+        land.TipForced = -1;
+        await Frames(2);
+        Soft(tipWant.Length > 0, "a boat at a berth for the tooltip check");
+        Soft(land.TipText.Length == 0, "the tooltip hides when the pointer leaves");
         long seen = land.UnitsSeen - seen0, done = land.UnitsDone - done0 + (land.UnitsUnseen - unseen0);
         int pend = land.UnitsPending + land.UnitsInFlight;
         Soft(seen > 0, "loads went aboard while watched");
-        if (_heldBehind == 0) Notes.Add("NOTE: the watch met no two boats held at the drawbridge at once");
-        Soft(_holds > 0, $"the watch met a boat held below the drawbridge with another behind it ({_heldBehind} frames; {_holds} frames of a boat held there; bridge built {T.CrossingExists(RiverLinkKind.Drawbridge)})");
+        Soft(_walkerOnLeaf == 0, $"no villager drawn on a leaf held up for a drawn boat ({_walkerOnLeaf} frames)");
+        Soft(_heldBehind > 0, $"the watch met a boat held below the drawbridge with another behind it ({_heldBehind} frames; {_holds} frames of a boat held there; bridge built {T.CrossingExists(RiverLinkKind.Drawbridge)})");
         Soft(_waitWhileMoored > 0, $"the watch met a boat waiting for a berth while another lay moored ({_waitWhileMoored} frames)");
         Soft(_twoBarges > 0, $"the watch met two barges on the river at once ({_twoBarges} frames)");
         Soft(done + pend == seen + pend0, $"the crane's lifts add up to the loads taken aboard ({done} lifted, {pend} waiting, {seen} seen, {pend0} waiting at the start)");
@@ -195,9 +219,20 @@ public partial class BoatsTest : TownTestBase
                     if (j != i && w.Phase == BoatPhase.Arriving && w.Y > v.Y && w.Y - v.Y < 6) held = true;
                 }
         }
+        // Drawn: two boats held below the drawbridge at once (stopped within six rows below the leaf, in a queue).
+        int heldDrawn = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var f = b.Follower(i);
+            if (f == null || !b.Drawn(i) || f.OutAt >= 0) continue;
+            if (f.Speed < 0.3 && f.Y > t.RiverPlan.DrawRow + 1 && f.Y < t.RiverPlan.DrawRow + 9 && (f.Yielding || Math.Abs(t.Boat(i).Y - hold) < 0.05)) heldDrawn++;
+        }
+        if (heldDrawn >= 2) _heldBehind++;
+        // Nobody drawn on a raised leaf: a villager on the bridge while the drawn leaf is up beyond the simulation's.
+        if (b.WalkerOnBridge(t) && Main.River.LiftShown > t.DrawbridgeAngle + 0.05 && !b.BoatUnderLeaf) _walkerOnLeaf++;
         if (barges >= 2) _twoBarges++;
         if (waiting > 0 && moored > 0) _waitWhileMoored++;
-        if (held) _heldBehind++;
+        if (held) _heldBehind++;   // (also counted from the simulation's own holds)
         var land = b.Landing;
         if (!land.CraneWorking && Math.Abs(land.WheelAngle - _lastWheel) > 1e-6f && dt > 0) _wheelMoved++;
         _lastWheel = land.WheelAngle;

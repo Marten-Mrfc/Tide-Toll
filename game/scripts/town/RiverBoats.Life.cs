@@ -25,6 +25,7 @@ public partial class RiverBoats
     private MeshInstance3D[] _line = Array.Empty<MeshInstance3D>(), _plank = Array.Empty<MeshInstance3D>(), _pennant = Array.Empty<MeshInstance3D>();
     private static BoxMesh? _sweepMesh;
     private static PrismMesh? _flagMesh;
+    private static BoxMesh? _bladeMesh;
 
     /// <summary>For tests: whether boat i's mooring line and gangplank are out (0..1).</summary>
     public float LineOut(int i) => i < _lineA.Length ? _lineA[i] : 0;
@@ -41,7 +42,8 @@ public partial class RiverBoats
         _sweepL = new MeshInstance3D[n]; _sweepR = new MeshInstance3D[n];
         _line = new MeshInstance3D[n]; _plank = new MeshInstance3D[n]; _pennant = new MeshInstance3D[n];
         _sweepMesh ??= new BoxMesh { Size = new Vector3(0.12f, 0.12f, 5.2f), Material = Palette.Matte(Palette.PackedEarth) };
-        _flagMesh ??= new PrismMesh { Size = new Vector3(0.9f, 0.55f, 0.04f), LeftToRight = 0f, Material = Palette.Matte(Palette.Brick) };
+        _flagMesh ??= new PrismMesh { Size = new Vector3(1.1f, 0.7f, 0.05f), LeftToRight = 0f, Material = Palette.Unlit(Palette.Thatch) };
+        _bladeMesh ??= new BoxMesh { Size = new Vector3(0.55f, 0.06f, 1.1f), Material = Palette.Matte(Palette.PackedEarth) };
     }
 
     private void AddLifeParts(int i)
@@ -56,6 +58,8 @@ public partial class RiverBoats
             var pivot = new MeshInstance3D { Name = s < 0 ? "SweepL" : "SweepR", Mesh = _sweepMesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             pivot.Position = new Vector3(s * 1.45f, 0.55f, 0.6f);
             _float[i].AddChild(pivot);
+            // a flat blade at its outer (aft) end, so it reads as an oar, not a pole
+            pivot.AddChild(new MeshInstance3D { Name = "Blade", Mesh = _bladeMesh, Position = new Vector3(0, 0, -2.3f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             if (s < 0) _sweepL[i] = pivot; else _sweepR[i] = pivot;
         }
         _pennant[i] = new MeshInstance3D { Name = "Pennant", Mesh = _flagMesh, Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
@@ -144,7 +148,8 @@ public partial class RiverBoats
         {
             float flap = 0.25f * MathF.Sin(4f * tt + ph);
             _pennant[i].Position = barge ? new Vector3(0, 3.1f, -3.9f) : new Vector3(0, 2.0f, -1.95f);
-            _pennant[i].Rotation = new Vector3(0, MathF.PI / 2f + flap, 0);
+            // streaming out sideways, lying nearly flat so it shows from above (thatch yellow against the deck)
+            _pennant[i].Rotation = new Vector3(-MathF.PI / 2f + 0.25f, MathF.PI / 2f + flap, 0);
             _pennant[i].Scale = Vector3.One * Math.Max(0.01f, _pennantA[i]) * (barge ? 1.6f : 1.1f);
         }
         Moorings(t, i, v, f, live, dt);

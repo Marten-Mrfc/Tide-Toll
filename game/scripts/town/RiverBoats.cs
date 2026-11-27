@@ -135,7 +135,7 @@ public partial class RiverBoats : Node3D
     public override void _Process(double delta)
     {
         var t = _drv.Town;
-        if (!Ready(t)) return;
+        if (!RiverReady(t)) return;
         int n = t.BoatCount;
         float a = _drv.Alpha;
         // Ticks the driver ran without telling (a test's RunBot, a load): follow them now, on the same fixed steps,
@@ -155,7 +155,7 @@ public partial class RiverBoats : Node3D
     }
 
     /// <summary>The course is built and the arrays sized for this town's boats (a new river or a new count rebuilds).</summary>
-    private bool Ready(Town t)
+    private bool RiverReady(Town t)
     {
         var rp = t.RiverPlan;
         if (rp == null) { if (_boat.Length > 0) Build(0); _plan = null; _tickSeen = -1; return false; }
@@ -180,7 +180,7 @@ public partial class RiverBoats : Node3D
     private void OnTick()
     {
         var t = _drv.Town;
-        if (!Ready(t)) return;
+        if (!RiverReady(t)) return;
         int n = t.BoatCount;
         if (_tickSeen >= 0 && t.Tick - _tickSeen != 1) { _tickSeen = t.Tick - 1; }
         KeepPose(n);
@@ -301,9 +301,29 @@ public partial class RiverBoats : Node3D
         _leafPrev = _leaf;
         float sim = (float)t.DrawbridgeAngle;
         float rate = (float)(TownRules.Dt * 1.2 / Math.Max(0.5, t.LiftSeconds));
-        _leaf = Math.Max(sim, AtBridge ? Mathf.MoveToward(_leaf, 1.2f, rate) : Mathf.MoveToward(_leaf, sim, rate));
+        // Nobody is drawn on a raised leaf: with a villager on the bridge (the simulation lets walkers on once its own
+        // leaf is down) it is held up only for a drawn boat already under it; boats coming hold short of it meanwhile.
+        bool walker = WalkerOnBridge(t);
+        bool keepUp = AtBridge && (!walker || BoatUnderLeaf);
+        _leaf = Math.Max(sim, keepUp ? Mathf.MoveToward(_leaf, 1.2f, rate) : Mathf.MoveToward(_leaf, sim, rate));
         BridgeShown = _leaf;
     }
+
+    /// <summary>For tests: whether a villager stands on the drawbridge's span (map cells), and whether a drawn boat is
+    /// under the leaf now.</summary>
+    public bool WalkerOnBridge(Town t)
+    {
+        int dr = _river?.Shape.DrawRow ?? -1;
+        if (dr < 0 || !t.CrossingExists(RiverLinkKind.Drawbridge)) return false;
+        double w = _river!.WestAt(dr + 0.5) - 0.3, e = _river.EastAt(dr + 0.5) + 0.3;
+        for (int i = 0; i < t.VillagerCount; i++)
+        {
+            var v = t.Villager(i);
+            if (v.Y > dr - 0.2 && v.Y < dr + 1.2 && v.X > w && v.X < e) return true;
+        }
+        return false;
+    }
+    public bool BoatUnderLeaf { get; private set; }
 
     /// <summary>The leaf as drawn this frame (between the last two ticks), never lower than the simulation's angle.</summary>
     public float LeafShown(float a, float sim) => Math.Max(sim, _leafPrev + (_leaf - _leafPrev) * a);
@@ -323,7 +343,7 @@ public partial class RiverBoats : Node3D
         // The drawbridge: a drawn boat near it keeps (or puts) the drawn leaf up; one coming to it while the leaf is not
         // fully up holds short of it (bow 0.15 cells off the leaf's row) until it is.
         int dr = _river!.Shape.DrawRow;
-        bool at = false;
+        bool at = false, underAny = false;
         for (int i = 0; i < n && dr >= 0; i++)
         {
             var fi = _f[i];
@@ -334,9 +354,11 @@ public partial class RiverBoats : Node3D
             double toLeaf = up ? front - (dr + 1.15) : (dr - 0.15) - front;     // distance to stop short of the leaf
             bool under = fi.Y + half > dr - 0.2 && fi.Y - half < dr + 1.2;
             if (under || (toLeaf > -0.2 && toLeaf < 4.0 + stop)) at = true;
+            if (under) underAny = true;
             if (!under && toLeaf >= 0 && toLeaf < 3.0 + stop && BridgeShown < 1.15f) fi.HardCap = Math.Min(fi.HardCap, fi.SAlong + toLeaf);
         }
         AtBridge = at;
+        BoatUnderLeaf = underAny;
         for (int i = 0; i < n; i++)
         {
             var fi = _f[i];
