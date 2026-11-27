@@ -3,68 +3,86 @@ using System;
 namespace TideToll.Sim.Town;
 
 /// <summary>
-/// n6 round 5: the boats' traffic. The simulation is the only place where a boat waits; the drawing shows it, smoothed.
-/// A boat is a hull (TownRulesRiver.BoatLength rows long, BoatHalfBeam each side of X) with way on it (Speed, gathered
-/// and lost at BoatAccel / BoatBrake); it moves along the river (Y) only in its lane, and sideways (X, at BoatSideways)
-/// only standing, between its lane and a berth or a post.
+/// n6 rounds 5 to 7: the boats' traffic. The simulation is the only place where a boat waits; the drawing shows it,
+/// smoothed. Round 7's rule: <b>at most one boat is under way on the whole river</b> (<see cref="RiverState.ReachHolder"/>,
+/// the river's right of way); every other boat lies at its berth or its post, out of the way. A boat that wants to move
+/// (out from its berth or post, from a post to a berth) takes the right of way when it is free and the place it goes to
+/// is clear; a new boat comes onto the map only when it can take it at once (the river free, its place clear), so no boat
+/// ever waits in the river. Order: going out before coming in, then the lower boat number.
 /// <list type="bullet">
-/// <item><b>The landing reach</b> (rows <see cref="ReachTop"/> to <see cref="ReachGate"/>): one right of way,
-/// <see cref="RiverState.ReachHolder"/>. At most one boat is under way in it; every other lies at its berth or post or
-/// waits with its bow at the gate below it. A boat that wants to move in it (in from the gate, out from its berth or post,
-/// from a post to a berth) takes it when it is free and the place it is going to is clear, and gives it back when it lies
-/// at its place or is out below the gate by a barge's length. Order: going out before coming in, then the lower boat
-/// number. In the reach the way up keeps to the down lane's side, clear of the boats lying at the near bank.</item>
-/// <item><b>The drawbridge</b> (inside the reach): a boat holds with its leading end short of the leaf's footprint until
-/// the leaf is fully up; the leaf stays up while a hull is in the passage (BoatNearDraw); walkers are kept off while it
-/// does, as for any boat.</item>
-/// <item>Outside the reach: two lanes; a boat keeps a boat length (and BoatSpacing) behind one moving the same way.</item>
+/// <item>A boat is a rigid hull (TownRulesRiver.BoatLength rows, BoatHalfBeam each side) with way on it (Speed, gathered
+/// at BoatAccel, lost at BoatBrake). Under way it keeps to one line (<see cref="LineAt"/>): the river's smoothed middle,
+/// easing over to the far side along the stretch where boats lie; it moves sideways only standing, between the line and
+/// its berth or post.</item>
+/// <item>The drawbridge: the mover stops with its leading end short of the leaf until the leaf is fully up; the leaf stays
+/// up while a hull is in the passage (BoatNearDraw), and walkers are kept off meanwhile.</item>
 /// </list>
-/// By index over the fixed array of boats; no allocation.
+/// The places and the line are chosen so that the mover, of either kind, clears a boat of either kind lying at any berth
+/// or post, and both banks, as rigid hulls with the drawing's margin (<see cref="PlaceRoom"/>; proved in
+/// TownBoatTrafficTests). By index over the fixed array of boats; no allocation.
 /// </summary>
 public sealed partial class Town
 {
     internal static double BoatLen(BoatState b) => TownRulesRiver.BoatLength[(int)b.Kind];
     internal static double BoatBeam(BoatState b) => TownRulesRiver.BoatHalfBeam[(int)b.Kind];
 
-    /// <summary>The landing reach's rows: from three rows above the upper berth's boat to the gate below the lowest
-    /// post's barge (a boat waiting for the reach lies with its bow at the gate).</summary>
-    public double ReachTop => RiverPlan!.BerthY[0] - TownRulesRiver.BoatLength[1] / 2 - 3.0;
-    public double ReachGate => RiverPlan!.GateY;
-    /// <summary>A boat going out gives the reach back once its bow end (up-river) is this far below: clear of a barge
-    /// waiting at the gate.</summary>
-    private double ReachRelease => ReachGate + TownRulesRiver.BoatLength[1] + 0.3;
-    /// <summary>Rows of the drawbridge's passage: the leaf's footprint and a margin each side.</summary>
+    /// <summary>Rows of the drawbridge's passage: the leaf's footprint and a margin each side (the drawn deck).</summary>
     public double PassTop => RiverPlan!.DrawRow - 0.8;
     public double PassBottom => RiverPlan!.DrawRow + 1.8;
 
-    /// <summary>The lane's X at row y for a hull of this half beam: up (the near side) or down (the far side), kept off
-    /// the banks where the river is narrow.</summary>
-    internal double LaneX(double y, bool down, double beam) => LaneAt(RiverPlan!, Plan.Map, y, down, beam);
+    // ---- Geometry (static: the plan's own numbers; the drawing computes the same) ----
 
-    internal static double LaneAt(RiverPlan rp, MapData map, double y, bool down, double beam)
+    public static double At(double[] a, double y)
     {
-        int n = map.Size, row = Math.Clamp((int)Math.Floor(y), 0, n - 1);
-        double cx = rp.CourseX[row];
-        return down ? Math.Min(cx + TownRulesRiver.LaneDown, EastOf(map, row) - beam - 0.05)
-                    : Math.Max(cx - TownRulesRiver.LaneUp, WestOf(map, row) + beam + 0.05);
+        int n = a.Length;
+        double f = Math.Min(n - 1.0, Math.Max(0.0, y - 0.5));
+        int i = (int)f, j = Math.Min(n - 1, i + 1); double u = f - i;
+        return a[i] * (1 - u) + a[j] * u;
     }
 
-    internal static int WestOf(MapData map, int y)
+    private static double Smooth(double u) { u = Math.Min(1.0, Math.Max(0.0, u)); return u * u * (3 - 2 * u); }
+
+    /// <summary>1 along the stretch where boats lie (the berths and the posts), easing over 5 rows each end.</summary>
+    public static double LieAt(RiverPlan rp, double y) => Smooth((y - (rp.LieTop - 5.0)) / 5.0) * (1 - Smooth((y - rp.LieBottom) / 5.0));
+
+    /// <summary>The mover's line at row y for a hull of this half beam: the smoothed middle, over to the far side (its far
+    /// edge 0.25 off the nearest far bank over a barge's length) where boats lie.</summary>
+    public static double LineAt(RiverPlan rp, double y, double beam)
     {
-        int n = map.Size;
-        for (int x = 0; x < n; x++) if (map.Water[y * n + x] != 0) return x;
-        return n / 2;
+        double mid = At(rp.MidX, y);
+        double far = double.MaxValue;
+        for (int d = -4; d <= 4; d++) far = Math.Min(far, At(rp.EastX, y + d * 2.1 / 4));
+        far = Math.Min(far - beam - 0.12, mid + 1.5);
+        return mid + Math.Max(0, far - mid) * LieAt(rp, y);
     }
 
-    internal static int EastOf(MapData map, int y)
+    /// <summary>The unit direction of a hull of this length lying on the line at row y.</summary>
+    public static void LineDir(RiverPlan rp, double y, double len, double beam, out double ux, out double uy)
     {
-        int n = map.Size;
-        for (int x = n - 1; x >= 0; x--) if (map.Water[y * n + x] != 0) return x + 1;
-        return n / 2 + 1;
+        double dx = LineAt(rp, y + len / 2, beam) - LineAt(rp, y - len / 2, beam), l = Math.Sqrt(dx * dx + len * len);
+        ux = dx / l; uy = len / l;
     }
 
-    /// <summary>Two rigid hulls (rectangles: middle, unit direction along the length, half length, half beam, each grown
-    /// by margin) overlap: separating axes.</summary>
+    /// <summary>Where a boat of this kind lies at a berth (k) or a post (slot): its middle, turned along the near bank (the
+    /// bank's chord over its length), its near side the quay's face (a berth) or 0.14 off the bank (a post) at every row.</summary>
+    public static void PlaceAt(RiverPlan rp, int berth, int slot, double len, double beam, out double x, out double y)
+    {
+        y = berth >= 0 ? rp.BerthY[berth] : rp.WaitY[Math.Max(0, slot)] + len / 2;
+        PlaceDir(rp, y, len, out double ux, out double uy);
+        double s = ux / uy, m = double.MinValue, h = len / 2;
+        for (int d = -5; d <= 5; d++) { double dy = d * h / 5; m = Math.Max(m, At(rp.WestX, y + dy) - s * dy); }
+        x = m + (berth >= 0 ? 0.35 : 0) + beam / uy + 0.14;
+    }
+
+    /// <summary>The direction a boat lying with its middle at row y lies in: along the near bank's chord over its length.</summary>
+    public static void PlaceDir(RiverPlan rp, double y, double len, out double ux, out double uy)
+    {
+        double dx = At(rp.WestX, y + len / 2) - At(rp.WestX, y - len / 2), l = Math.Sqrt(dx * dx + len * len);
+        ux = dx / l; uy = len / l;
+    }
+
+    /// <summary>Two rigid hulls (middle, unit direction along the length, half length, half beam, each grown by margin)
+    /// overlap: separating axes.</summary>
     public static bool RigidOverlap(double ax, double ay, double aux, double auy, double ah, double aw,
                                     double bx, double by, double bux, double buy, double bh, double bw, double margin)
     {
@@ -81,117 +99,69 @@ public sealed partial class Town
         return true;
     }
 
-    /// <summary>A rigid hull lying in a lane at row y: its middle on the lane, turned to the lane's heading over its length.</summary>
-    private static void LaneHull(RiverPlan rp, MapData map, double y, bool down, double len, double beam, out double x, out double ux, out double uy)
+    /// <summary>The room (each side, at most 0.1: the drawing's margin) a boat of either kind lying at a berth or post
+    /// keeps from a mover of either kind passing on its line, at the worst row they share.</summary>
+    public static double PlaceRoom(RiverPlan rp, int berth, int slot)
     {
-        x = LaneAt(rp, map, y, down, beam);
-        double dx = LaneAt(rp, map, y + len / 2, down, beam) - LaneAt(rp, map, y - len / 2, down, beam);
-        double l = Math.Sqrt(dx * dx + len * len);
-        ux = dx / l; uy = len / l;
-    }
-
-    /// <summary>n6 round 6: the room (each side, at most 0.1) a barge lying along the near bank with its bow at row top
-    /// keeps from a barge passing it in the down lane, both rigid, at the worst row they share.</summary>
-    internal static double PostRoom(RiverPlan rp, MapData map, double top)
-    {
-        double len = TownRulesRiver.BoatLength[1], beam = TownRulesRiver.BoatHalfBeam[1];
-        int n = map.Size;
-        double py = top + len / 2;
-        int mid = Math.Clamp((int)Math.Floor(py), 0, n - 1);
-        double px = WestOf(map, mid) + beam + 0.05;
-        double bdx = WestOf(map, Math.Clamp((int)Math.Floor(py + len / 2), 0, n - 1)) - WestOf(map, Math.Clamp((int)Math.Floor(py - len / 2), 0, n - 1));
-        double bl = Math.Sqrt(bdx * bdx + len * len), pux = bdx / bl, puy = len / bl;
         double room = 0.1;
-        for (double ly = py - len - 0.5; ly <= py + len + 0.5; ly += 0.25)
+        for (int a = 0; a < 2; a++)
         {
-            LaneHull(rp, map, ly, true, len, beam, out double lx, out double lux, out double luy);
-            double m = 0.1;
-            while (m > -1.0 && RigidOverlap(px, py, pux, puy, len / 2, beam, lx, ly, lux, luy, len / 2, beam, m)) m -= 0.05;
-            room = Math.Min(room, m);
+            double la = TownRulesRiver.BoatLength[a], ba = TownRulesRiver.BoatHalfBeam[a];
+            PlaceAt(rp, berth, slot, la, ba, out double px, out double py);
+            PlaceDir(rp, py, la, out double pux, out double puy);
+            for (int m = 0; m < 2; m++)
+            {
+                double lm = TownRulesRiver.BoatLength[m], bm = TownRulesRiver.BoatHalfBeam[m];
+                for (double ly = py - (la + lm) / 2 - 0.5; ly <= py + (la + lm) / 2 + 0.5; ly += 0.25)
+                {
+                    LineDir(rp, ly, lm, bm, out double ux, out double uy);
+                    double mx = LineAt(rp, ly, bm), g = 0.1;
+                    while (g > -1.0 && RigidOverlap(px, py, pux, puy, la / 2, ba, mx, ly, ux, uy, lm / 2, bm, g)) g -= 0.05;
+                    room = Math.Min(room, g);
+                }
+            }
         }
         return room;
     }
 
-    /// <summary>n6 round 6: the gate's row. From three rows under the barge at the lowest post a boat can need, the first
-    /// row (within ten) where a barge waiting there in the up lane and a barge going out in the down lane, both rigid and
-    /// turned to their lanes, pass a beam's room apart (0.1 each side, the drawing's check) at every row they share; if
-    /// none does, the row in the window where they come nearest to it.</summary>
-    public static double ComputeGate(RiverPlan rp, MapData map)
-    {
-        double len = TownRulesRiver.BoatLength[1], beam = TownRulesRiver.BoatHalfBeam[1];
-        // (three rows under it)
-        double first = rp.WaitY[Math.Clamp(TownRulesRiver.MaxBoats - 2, 0, rp.WaitY.Length - 1)] + len + 3.0;
-        double last = Math.Min(first + 10.0, map.Size - len - 1.0);
-        double best = first, bestRoom = double.MinValue;
-        for (double g = first; g <= last + 1e-9; g += 0.5)
-        {
-            double wy = g + len / 2;
-            LaneHull(rp, map, wy, false, len, beam, out double wx, out double wux, out double wuy);
-            double room = 0.1;               // the room each side they keep at the worst row they share (at most 0.1)
-            for (double ly = wy - len - 0.5; ly <= wy + len + 0.5; ly += 0.25)
-            {
-                LaneHull(rp, map, ly, true, len, beam, out double lx, out double lux, out double luy);
-                double m = 0.1;
-                while (m > -1.0 && RigidOverlap(wx, wy, wux, wuy, len / 2, beam, lx, ly, lux, luy, len / 2, beam, m)) m -= 0.05;
-                room = Math.Min(room, m);
-            }
-            if (room >= 0.1 - 1e-9) return g;
-            if (room > bestRoom) { bestRoom = room; best = g; }
-        }
-        return best;
-    }
+    // ---- The boat's place and the right of way ----
 
-    /// <summary>Where across the river boat b's hull lies at row y: a boat in a lane bends with it (its lane at that row);
-    /// one standing off its lane (at a berth or post, or moving sideways) is where it is.</summary>
-    internal double HullX(BoatState b, double y)
-    {
-        double beam = BoatBeam(b);
-        if (Math.Abs(b.X - LaneX(b.Y, true, beam)) < 1e-9) return LaneX(y, true, beam);
-        if (Math.Abs(b.X - LaneX(b.Y, false, beam)) < 1e-9) return LaneX(y, false, beam);
-        // off its lane (at its berth or post, or moving sideways): it lies along the near bank
-        int n = Plan.Map.Size;
-        return b.X + WaterWest(Math.Clamp((int)Math.Floor(y), 0, n - 1)) - WaterWest(Math.Clamp((int)Math.Floor(b.Y), 0, n - 1));
-    }
+    private void Spot(BoatState b, out double x, out double y) => PlaceAt(RiverPlan!, b.Berth, b.WaitSlot, BoatLen(b), BoatBeam(b), out x, out y);
 
-
-
-    /// <summary>Where boat b lies at its place (berth, or post with its bow at the post's row).</summary>
-    private void Spot(BoatState b, out double x, out double y)
+    /// <summary>For tests: the direction boat b's rigid hull lies in: along the line when it is on it, else straight
+    /// up-river (lying at a place, or moving sideways).</summary>
+    public void HullDir(BoatState b, out double ux, out double uy)
     {
         var rp = RiverPlan!;
-        y = b.Berth >= 0 ? rp.BerthY[b.Berth] : rp.WaitY[Math.Max(0, b.WaitSlot)] + BoatLen(b) / 2;
-        // along the near bank, its beam and a little off it (the drawing lies it at the quay's face or the post)
-        x = WaterWest(Math.Clamp((int)Math.Floor(y), 0, Plan.Map.Size - 1)) + BoatBeam(b) + 0.05;
+        double line = LineAt(rp, b.Y, BoatBeam(b));
+        LineDir(rp, b.Y, BoatLen(b), BoatBeam(b), out double lx, out double ly);
+        if (Math.Abs(b.X - line) < 1e-9) { ux = lx; uy = ly; return; }
+        // off the line: turning from the line's heading to its place's (along the bank) as it moves sideways to it
+        Spot(b, out double sx, out double sy);
+        PlaceDir(rp, sy, BoatLen(b), out double px, out double py);
+        double f = Math.Abs(line - sx) < 1e-9 ? 0 : Math.Clamp((b.X - sx) / (line - sx), 0, 1);
+        double x = lx * f + px * (1 - f), y = ly * f + py * (1 - f), l = Math.Sqrt(x * x + y * y);
+        ux = x / l; uy = y / l;
     }
 
-    private int WaterWest(int y) => WestOf(Plan.Map, y);
-
-    private bool InReach(BoatState b) => b.Y - BoatLen(b) / 2 < ReachGate - 1e-9 && b.Y + BoatLen(b) / 2 > ReachTop;
-
-    /// <summary>Whether boat b wants the reach: going out and not yet below it; coming in (or moving to its place) with its
-    /// bow at the gate or in the reach and not yet lying at its place.</summary>
-    private bool WantsReach(BoatState b)
+    /// <summary>The place (berth or post) a boat of this kind would go to is clear of every other boat's hull.</summary>
+    private bool PlaceFree(int berth, int slot, BoatKind kind, int self)
     {
-        if (b.Phase == BoatPhase.Leaving) return b.Y - BoatLen(b) / 2 <= ReachRelease;
-        if (b.Phase != BoatPhase.Arriving) return false;
-        return b.Y - BoatLen(b) / 2 <= ReachGate + 1e-6;
-    }
-
-    /// <summary>The place boat b is going to is clear: no other boat's hull lies in its rows at the near side.</summary>
-    private bool PlaceClear(int i)
-    {
-        var bs = R!.Boats; var b = bs[i];
-        Spot(b, out _, out double sy);
-        double h = BoatLen(b) / 2;
+        double len = TownRulesRiver.BoatLength[(int)kind];
+        PlaceAt(RiverPlan!, berth, slot, len, TownRulesRiver.BoatHalfBeam[(int)kind], out _, out double sy);
+        var bs = R!.Boats;
         for (int j = 0; j < bs.Length; j++)
         {
             var o = bs[j];
-            if (j == i || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
+            if (j == self || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
             double oh = BoatLen(o) / 2;
-            if (o.Y - oh < sy + h - 1e-6 && o.Y + oh > sy - h + 1e-6) return false;
+            if (o.Y - oh < sy + len / 2 - 1e-6 && o.Y + oh > sy - len / 2 + 1e-6) return false;
         }
         return true;
     }
+
+    /// <summary>A boat wants the river: it is going out, or going to a place it does not yet lie at.</summary>
+    private static bool WantsRiver(BoatState b) => b.Phase is BoatPhase.Leaving or BoatPhase.Arriving;
 
     private void StepBoats()
     {
@@ -199,9 +169,7 @@ public sealed partial class Town
         if (!r.PlotGiven[rp.PlotOf(RiverPlotKind.Landing).Id]) return;
         var bs = r.Boats;
         for (int i = 0; i < bs.Length; i++) { bs[i].PrevX = bs[i].X; bs[i].PrevY = bs[i].Y; }
-        // A town saved before round 5: a boat lying where its place no longer is (the old waiting places lay two rows
-        // apart, hull on hull) is put at its place at once, on the first tick after loading (the drawing places boats
-        // afresh on a load).
+        // A town saved before: a boat lying where its place no longer is is put at its place on the first tick.
         for (int i = 0; i < bs.Length; i++)
         {
             var b = bs[i];
@@ -211,21 +179,33 @@ public sealed partial class Town
                 if (Math.Abs(b.Y - sy) > 1e-6 || Math.Abs(b.X - sx) > 1e-6) { b.X = b.PrevX = sx; b.Y = b.PrevY = sy; b.Speed = 0; }
             }
         }
-        // The reach: given back, then given to the first who wants it (going out first, then the lower number).
+        // Berths freed this tick go to boats waiting at their posts (they then want the river).
+        for (int i = 0; i < bs.Length; i++)
+        {
+            var b = bs[i];
+            if (b.Phase != BoatPhase.Waiting) continue;
+            int free = FreeBerth();
+            if (free >= 0) { b.Berth = free; b.WaitSlot = -1; b.Phase = BoatPhase.Arriving; }
+        }
+        // The river's right of way: given back, then to the first who wants it (going out first, then the lower number).
         int h = r.ReachHolder;
-        if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsReach(bs[h]))) h = -1;
+        if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsRiver(bs[h]))) h = -1;
         if (h < 0)
         {
             for (int i = 0; i < bs.Length; i++)
             {
                 var b = bs[i];
-                if (b.Phase == BoatPhase.Gone || b.Id < 0 || !WantsReach(b)) continue;
-                if (b.Phase == BoatPhase.Arriving && !PlaceClear(i)) continue;
+                if (b.Phase == BoatPhase.Gone || b.Id < 0 || !WantsRiver(b)) continue;
+                if (b.Phase == BoatPhase.Arriving && !PlaceFree(b.Berth, b.WaitSlot, b.Kind, i)) continue;
                 if (h < 0) { h = i; continue; }
                 bool bo = b.Phase == BoatPhase.Leaving, ho = bs[h].Phase == BoatPhase.Leaving;
                 if (bo != ho ? bo : b.Id < bs[h].Id) h = i;
             }
         }
+        // A new boat only when the river is free and its place clear: it takes the right of way at once.
+        if (h < 0 && HighWater && Time >= r.NextBoatAt)
+            for (int i = 0; i < bs.Length && h < 0; i++)
+                if (bs[i].Phase == BoatPhase.Gone) { SpawnBoat(bs[i]); if (bs[i].Phase == BoatPhase.Arriving) h = i; }
         r.ReachHolder = h;
         int n = Plan.Map.Size;
         for (int i = 0; i < bs.Length; i++)
@@ -233,25 +213,18 @@ public sealed partial class Town
             var b = bs[i];
             switch (b.Phase)
             {
-                case BoatPhase.Gone:
-                    if (HighWater && Time >= r.NextBoatAt) SpawnBoat(b);
-                    break;
-                case BoatPhase.Arriving: StepArriving(i, b, h == i); break;
+                case BoatPhase.Arriving: if (h == i) StepArriving(b); else b.Speed = 0; break;
                 case BoatPhase.Waiting:
-                {
-                    int free = FreeBerth();
-                    if (free >= 0) { b.Berth = free; b.WaitSlot = -1; b.Phase = BoatPhase.Arriving; break; }
                     b.Patience -= TownRules.Dt;
                     if (b.Patience <= 0) Leave(b, true);
                     break;
-                }
                 case BoatPhase.Moored:
                     b.Patience -= TownRules.Dt;
                     if (b.Loaded >= b.Want) Leave(b, false);
                     else if (b.Patience <= 0) Leave(b, true);
                     break;
                 case BoatPhase.Leaving:
-                    StepLeaving(i, b, h == i);
+                    if (h == i) StepLeaving(b); else b.Speed = 0;
                     if (b.Y >= n + 1) { b.Phase = BoatPhase.Gone; b.Berth = -1; b.Speed = 0; }
                     break;
             }
@@ -264,107 +237,65 @@ public sealed partial class Town
         }
     }
 
-    /// <summary>Coming in (or moving to its place): in its lane to its place's row, then sideways onto it.</summary>
-    private void StepArriving(int i, BoatState b, bool holder)
+    /// <summary>With the right of way: out sideways onto the line (from a post), along it to its place's row, then
+    /// sideways onto its place.</summary>
+    private void StepArriving(BoatState b)
     {
-        var r = R!; var rp = RiverPlan!;
+        var rp = RiverPlan!;
         Spot(b, out double sx, out double sy);
-        double len = BoatLen(b), half = len / 2;
-        bool inReach = InReach(b) || holder;
-        double laneX = LaneX(b.Y, inReach, BoatBeam(b));          // in the reach the way keeps to the far side
-        if (Math.Abs(b.Y - sy) <= 1e-9)
+        double beam = BoatBeam(b);
+        double line = LineAt(rp, b.Y, beam);
+        if (Math.Abs(b.Y - sy) <= 1e-9 && b.Speed <= 1e-9)
         {
-            // at its row: sideways onto its place (the reach is its; a boat already lying there is gone by then)
-            if (!holder) { b.Speed = 0; return; }
-            b.Speed = 0;
             b.X = Toward(b.X, sx, TownRulesRiver.BoatSideways * TownRules.Dt);
             if (Math.Abs(b.X - sx) <= 1e-9)
             {
                 if (b.Berth >= 0) { b.Phase = BoatPhase.Moored; b.Patience = TownRulesRiver.BoatPatience[(int)b.Kind]; }
                 else { b.Phase = BoatPhase.Waiting; b.Patience = TownRulesRiver.WaitPatience; }
+                R!.ReachHolder = -1;     // it lies at its place: the river is free (it must ask again to move on)
             }
             return;
         }
-        int dir = sy < b.Y ? -1 : 1;                   // -1 up-river (the usual way), +1 down to a post (an old save)
-        double stop = sy;
-        if (!holder)
-        {
-            // without the reach: stay where it is in the reach, else stop with the bow at the gate
-            stop = InReach(b) ? b.Y : Math.Max(sy, ReachGate + half);
-            if (dir > 0) stop = b.Y;
-        }
-        else if (Math.Abs(b.X - laneX) > 1e-9)
-        {
-            // first out into its lane, standing
-            b.Speed = 0;
-            b.X = Toward(b.X, laneX, TownRulesRiver.BoatSideways * TownRules.Dt);
-            return;
-        }
-        stop = Bridge(b, dir, stop);
-        stop = Behind(i, b, dir, stop);
+        if (Math.Abs(b.X - line) > 1e-9 && b.Speed <= 1e-9) { b.X = Toward(b.X, line, TownRulesRiver.BoatSideways * TownRules.Dt); return; }
+        int dir = sy < b.Y ? -1 : 1;
+        double stop = Bridge(b, dir, sy);
         double drawY = rp.DrawRow + 0.5, was = b.Y;
         MoveAlong(b, dir, stop);
-        b.X = holder || !InReach(b) ? LaneX(b.Y, holder, BoatBeam(b)) : b.X;
+        b.X = LineAt(rp, b.Y, beam);
         if (CrossingExists(RiverLinkKind.Drawbridge) && was > drawY && b.Y <= drawY && !b.TollPaid) { b.TollPaid = true; PayToll(); }
     }
 
-    /// <summary>Going out: with the reach, sideways out into the down lane from its place, then down the river.</summary>
-    private void StepLeaving(int i, BoatState b, bool holder)
+    /// <summary>With the right of way: sideways out onto the line from its place, then down the river.</summary>
+    private void StepLeaving(BoatState b)
     {
-        double laneX = LaneX(b.Y, true, BoatBeam(b));
-        bool inReach = b.Y - BoatLen(b) / 2 <= ReachRelease;
-        if (inReach && !holder) { b.Speed = 0; return; }
-        if (Math.Abs(b.X - laneX) > 1e-9 && b.Speed <= 1e-9 && inReach)
-        {
-            b.X = Toward(b.X, laneX, TownRulesRiver.BoatSideways * TownRules.Dt);
-            return;
-        }
+        var rp = RiverPlan!;
+        double beam = BoatBeam(b), line = LineAt(rp, b.Y, beam);
+        if (Math.Abs(b.X - line) > 1e-9 && b.Speed <= 1e-9) { b.X = Toward(b.X, line, TownRulesRiver.BoatSideways * TownRules.Dt); return; }
         double stop = Bridge(b, 1, double.MaxValue);
-        stop = Behind(i, b, 1, stop);
         MoveAlong(b, 1, stop);
-        b.X = LaneX(b.Y, true, BoatBeam(b));
+        b.X = LineAt(rp, b.Y, beam);
     }
 
-    /// <summary>The drawbridge: a boat not yet in the passage stops with its leading end short of it until the leaf is
-    /// fully up.</summary>
+    /// <summary>The drawbridge: a boat not yet under the leaf stops with its leading end short of the passage until the
+    /// leaf is fully up.</summary>
     private double Bridge(BoatState b, int dir, double stop)
     {
         if (!CrossingExists(RiverLinkKind.Drawbridge) || R!.Lift >= 1) return stop;
-        double half = BoatLen(b) / 2;
-        double dr = RiverPlan!.DrawRow;
+        double half = BoatLen(b) / 2, dr = RiverPlan!.DrawRow;
         if (dir < 0)
         {
-            double at = PassBottom + half;                   // bow at the passage's lower edge
-            if (b.Y - half >= dr + 1 - 1e-9 && stop < at) return Math.Min(b.Y, at);    // (not under the leaf yet)
+            double at = PassBottom + half;
+            if (b.Y - half >= dr + 1 - 1e-9 && stop < at) return Math.Min(b.Y, at);
         }
         else
         {
-            double at = PassTop - half;                      // stern (going down) at its upper edge
+            double at = PassTop - half;
             if (b.Y + half <= dr + 1e-9 && stop > at) return Math.Max(b.Y, at);
         }
         return stop;
     }
 
-    /// <summary>A boat length (and BoatSpacing) behind the nearest boat ahead moving the same way.</summary>
-    private double Behind(int i, BoatState b, int dir, double stop)
-    {
-        var bs = R!.Boats;
-        for (int j = 0; j < bs.Length; j++)
-        {
-            var o = bs[j];
-            if (j == i || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
-            if (j != R!.ReachHolder && InReach(o)) continue;     // lying at its place in the reach, out of the lanes
-            bool same = dir < 0 ? o.Phase == BoatPhase.Arriving : o.Phase == BoatPhase.Leaving;
-            if (!same) continue;
-            double gap = (BoatLen(b) + BoatLen(o)) / 2 + TownRulesRiver.BoatSpacing;
-            if (dir < 0 && o.Y < b.Y) stop = Math.Max(stop, Math.Min(b.Y, o.Y + gap));
-            if (dir > 0 && o.Y > b.Y) stop = Math.Min(stop, Math.Max(b.Y, o.Y - gap));
-        }
-        return stop;
-    }
-
-    /// <summary>Along the river toward the stop row: gathering way at BoatAccel up to BoatSpeed, losing it at BoatBrake
-    /// to stand at the stop; never past it.</summary>
+    /// <summary>Along the river toward the stop row: gathering way up to BoatSpeed, losing it to stand at the stop.</summary>
     private static void MoveAlong(BoatState b, int dir, double stop)
     {
         double dist = dir < 0 ? b.Y - stop : stop - b.Y;
@@ -391,15 +322,6 @@ public sealed partial class Town
         return -1;
     }
 
-    /// <summary>A new boat comes in at the map's edge only when no boat's hull lies there.</summary>
-    private bool SpawnClear()
-    {
-        double y = Plan.Map.Size + 0.5, h = TownRulesRiver.BoatLength[1] / 2 + TownRulesRiver.BoatSpacing;
-        foreach (var o in R!.Boats)
-            if (o.Phase == BoatPhase.Arriving && Math.Abs(o.Y - y) < h + BoatLen(o) / 2) return false;
-        return true;
-    }
-
     private bool HullInPassage()
     {
         double dr = RiverPlan!.DrawRow;
@@ -409,7 +331,7 @@ public sealed partial class Town
     }
 
     /// <summary>The drawbridge is wanted up: a boat's hull is in its passage, or a boat's leading end is within three
-    /// rows of the passage with its way through it (walkers are kept off meanwhile).</summary>
+    /// rows of it with its way through it (walkers are kept off meanwhile).</summary>
     private bool BoatNearDraw()
     {
         foreach (var b in R!.Boats)

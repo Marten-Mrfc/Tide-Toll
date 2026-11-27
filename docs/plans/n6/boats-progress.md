@@ -541,3 +541,58 @@ From now on no take over 15 minutes; a lock is stale only after 45.
 - Not done: game-layout, game-work, game-people, game-ink, game-motion (queued under the lock at 19:05; the lock was
   busy until the deadline), the strips (the 18:39 take found no boat with a wait in its 600 s look-ahead; the tool now
   looks 1500 s ahead but was not run again), the rule for where boats under way may pass outside the reach.
+
+## Round 7 (19:15 to 19:30): one boat under way on the whole river: stopped at the proof
+
+### Built (simulation, `TownRiverBoats.cs`, `TownRiverPlan.cs`, `TownRiver.cs`)
+- One right of way for the whole river (`RiverState.ReachHolder`): a boat moves only while it holds it; every other
+  boat lies at its berth or post. A new boat comes onto the map only when the river is free and its place clear, and
+  takes the right of way at once; the gate and waiting in the river are gone. Order as before. A boat that reaches its
+  place gives the right of way back at once (a bug first kept it: a boat reaching its post and given a berth in the next
+  tick kept the river while the boat leaving that berth waited for it, and it sailed into it).
+- The mover's line: the river's smoothed middle (`RiverPlan.MidX`, the drawing's Gaussian), over to the far side (its
+  far edge 0.12 off the far bank over a barge's length, at most 1.5 off the middle) along the stretch where boats lie,
+  easing over five rows each end. Sideways only standing, between the line and the place; the hull turns from the line's
+  heading to its place's as it goes.
+- Places: lying boats turned along the near bank's chord, the near side 0.14 off the bank (a post) or at the quay's face
+  (a berth). Posts chosen by the proof (`Town.PlaceRoom`: both kinds lying against both kinds passing, rigid, 0.1 each
+  side), searched over 30 rows, else the roomiest.
+- Tests: `BoatsTakeTurnsAndNeverOverlap` and `RigidHullsNeverTouch` on seeds 1 to 10 x two buyers with rigid hulls and a
+  bank check; `ThePlacesAndTheLineArePassableAndInTheWater` (the proof).
+
+### Why it does not hold: the river is too narrow at the landing on most maps
+`Town.PlaceRoom` (room each side, 0.1 needed) for a boat of either kind lying at a place against a mover of either kind
+passing on its line:
+
+| seed | berth 0 | berth 1 | post 0 | post 1 | narrowest water across the map in the stretch |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.10 | 0.00 | -0.20 | 0.10 | 4 |
+| 2 | 0.10 | 0.10 | -0.15 | -0.35 | 4 |
+| 3 | -0.80 | -0.75 | -0.60 | -0.55 | 3 |
+| 4 | -0.30 | -0.45 | -0.25 | -0.15 | 4 |
+| 5 | -0.25 | -0.35 | -0.30 | -0.50 | 3 |
+| 6 | -0.80 | -0.75 | -0.30 | -0.10 | 3 |
+| 7 | -0.80 | -0.75 | -0.10 | -0.45 | 3 |
+| 8 | 0.10 | -0.05 | 0.10 | 0.10 | 4 |
+| 9 | -0.75 | -0.75 | -0.35 | -0.15 | 3 |
+| 10 | -0.80 | -0.40 | -0.10 | -0.40 | 3 |
+
+On six of ten maps the water by the quay is three cells across the map. A barge at the quay takes 0.35 (the quay's face)
++ 1.44 + 0.14 = 1.93 of it, a passing barge 1.44 + 0.12 off the far bank, and the margins 0.2: 3.69 cells against 3.
+No line and no post row fixes a berth: the berths stand where the quay is. So even with one boat under way, a barge
+cannot pass a barge moored at the quay (or a boat at a post) on these maps with the drawing's margin; the rigid test
+fails on 19 of 20 runs (every run where a boat passes a lying boat at a narrow place). Waits: longest 12.5 to 82.6 s per
+run (the river's whole length is now one stretch). Boats in a second age: 16 to 27 per run (seed 1: 22 cheapest, 16
+payback); before not measured.
+
+What would hold (the lead's choice): a boat moored at a berth must not be passed on a narrow map, so either the quay
+stands where the river is four cells wide (the plan's landing row, a change of the map's plots), or a boat may not pass a
+lying boat: on such maps one berth only in use while another boat moves past it (the boat bound for the upper berth waits
+until the lower one is empty), which changes the landing's pace; or the river is widened at the quay (a map change).
+
+### Checks (queued job, 19:13 to 19:20, on the round 6 build)
+- game-work: WORK RATES PASS. game-people: PEOPLE RATES PASS. game-ink: ASSET AUDIT PASS play1080=46.0 play640=20.4
+  walker=1.10 cottage-a0=0.169 ... game-motion: MOTION RATES PASS. game-layout: LAYOUT PASS switch to compact: 30 frames
+  over 200 ms ...
+- Round 7's drawing: not changed (the simulation's rule did not hold). sim.tests on round 7: the traffic tests fail as
+  above; round 6's state (commit 43b596b) is the last whole one.

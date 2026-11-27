@@ -86,8 +86,11 @@ public sealed class RiverPlan
     public double[] CourseX = Array.Empty<double>();
     public double[] BerthX = new double[2], BerthY = new double[2];
     public double[] WaitY = new double[3];
-    /// <summary>n6 round 6: the landing reach's gate (Town.ComputeGate): a boat waiting for the reach lies with its bow at it.</summary>
-    public double GateY;
+    /// <summary>n6 round 7: the river's middle line (CourseX smoothed, as the drawing smooths it), the water's edges per
+    /// row (first water cell, one past the last), and the last row of the stretch where boats lie (the mover's line keeps
+    /// to the far side down to it).</summary>
+    public double[] MidX = Array.Empty<double>(), WestX = Array.Empty<double>(), EastX = Array.Empty<double>();
+    public double LieTop, LieBottom;
     public int LinkOf(RiverLinkKind k) { for (int i = 0; i < Links.Length; i++) if (Links[i].Kind == k) return i; return -1; }
     public RiverPlot PlotOf(RiverPlotKind k) { foreach (var p in Plots) if (p.Kind == k) return p; return Plots[0]; }
 }
@@ -113,6 +116,14 @@ public static class TownRiverPlanner
 
         rp.CourseX = new double[n];
         for (int y = 0; y < n; y++) rp.CourseX[y] = (EdgeW(y) + EdgeE(y)) * 0.5;
+        rp.WestX = new double[n]; rp.EastX = new double[n]; rp.MidX = new double[n];
+        for (int y = 0; y < n; y++) { rp.WestX[y] = EdgeW(y); rp.EastX[y] = EdgeE(y); }
+        for (int y = 0; y < n; y++)
+        {
+            double sum = 0, wsum = 0;
+            for (int k = -9; k <= 9; k++) { double g = Math.Exp(-0.5 * (k / 3.0) * (k / 3.0)); sum += g * rp.CourseX[Math.Clamp(y + k, 0, n - 1)]; wsum += g; }
+            rp.MidX[y] = sum / wsum;
+        }
         // n6 round 5: the berths a barge's length apart (4.5 rows about the quay's middle, yL + 1), so two barges lie
         // bow to stern; BerthY is a boat's middle. The waiting places are mooring posts below the drawbridge's row (built
         // or not), each a barge's length and a gap below the one above, never on a crossing; WaitY is the post's row: a
@@ -126,23 +137,29 @@ public static class TownRiverPlanner
                 foreach (int r in clear) if (r + 1.3 > top && r - 0.3 < top + barge) top = r + 1.3;
             return top;
         }
+        // n6 round 7: one boat under way at a time; it passes the boats lying at the berths and posts on its line, which
+        // keeps to the far side over the stretch where boats lie (LieTop..LieBottom). Each post at the first row (within
+        // six) where boats of both kinds lying there and passing clear each other and the banks, rigid, with the
+        // drawing's margin (Town.PlaceClearsMover); else the roomiest.
+        rp.LieTop = rp.BerthY[0] - TownRulesRiver.BoatLength[1] / 2 - 1.0;
+        rp.LieBottom = n;
         double post = PostClear(Math.Max(yL + 6.8, rp.DrawRow + 1.85));
         for (int k = 0; k < 3; k++)
         {
-            // n6 round 6: where a barge passing in the down lane keeps a beam's room (0.1) from one lying at the post,
-            // both rigid (the river aslant brings them together): the first such row within six, else the roomiest.
             double best = post, bestRoom = double.MinValue;
-            // (a post a boat can need leaves room below it for the gate and a barge waiting there)
-            double lowest = k < TownRulesRiver.MaxBoats - 1 ? n - 2 * TownRulesRiver.BoatLength[1] - 4.5 : n - TownRulesRiver.BoatLength[1] - 2;
-            for (double p = post; p <= Math.Min(post + 6.0, lowest); p = PostClear(p + 0.5))
+            int below = Math.Max(1, TownRulesRiver.MaxBoats - 1 - k);   // this post and the needed ones under it on the map
+            double lowest = n - below * (TownRulesRiver.BoatLength[1] + 0.6) - 3;
+            for (double p = post; p <= Math.Min(post + 30.0, lowest); p = PostClear(p + 0.5))
             {
-                double room = Town.PostRoom(rp, map, p);
+                rp.WaitY[k] = p;
+                double room = Town.PlaceRoom(rp, -1, k);
                 if (room >= 0.1 - 1e-9) { best = p; break; }
                 if (room > bestRoom) { bestRoom = room; best = p; }
             }
-            rp.WaitY[k] = Math.Min(best, n - 1.0 - TownRulesRiver.BoatLength[1]);   // (on the map: the last post, never needed, may lie low)
-            post = PostClear(best + TownRulesRiver.BoatLength[1] + 0.6);
+            rp.WaitY[k] = Math.Min(best, n - 1.0 - TownRulesRiver.BoatLength[1]);
+            post = PostClear(rp.WaitY[k] + TownRulesRiver.BoatLength[1] + 0.6);
         }
+        rp.LieBottom = rp.WaitY[2] + TownRulesRiver.BoatLength[1] + 3.0;
 
         // Plots.
         var plots = new List<RiverPlot>();
@@ -253,7 +270,6 @@ public static class TownRiverPlanner
             levels[i] = new RiverLevelDef { Number = num, Gift = TownRulesRiver.LevelGift[i], RenownAbove = TownRulesRiver.LevelCurve(i), Plots = pl.ToArray(), Links = ll.ToArray() };
         }
         rp.Levels = levels;
-        rp.GateY = Town.ComputeGate(rp, map);
         return rp;
     }
 

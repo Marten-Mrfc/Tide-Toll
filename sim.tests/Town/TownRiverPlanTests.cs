@@ -69,7 +69,7 @@ public class TownRiverPlanTests
             if (rp.WaitY[0] < rp.DrawRow + 1.8) Fail("waiting places not south of the drawbridge's passage");
             // (round 6: the posts a boat can need: MaxBoats boats and a berth at least, so MaxBoats - 1 posts)
             for (int k = 1; k < Math.Min(rp.WaitY.Length, TownRulesRiver.MaxBoats - 1); k++) if (rp.WaitY[k] < rp.WaitY[k - 1] + TownRulesRiver.BoatLength[1]) Fail("waiting places closer than a barge's length");
-            if (rp.GateY >= m.Size) Fail($"the landing reach's gate off the map ({rp.GateY:0.0})");
+            if (rp.WaitY[TownRulesRiver.MaxBoats - 2] + TownRulesRiver.BoatLength[1] >= m.Size) Fail("a post a boat can need off the map");
             if (rp.FerryRow >= rp.BerthY[0] - 1) Fail("ferry rope across the boats' course");
             // Reachable: from the bank node every point, with only the crossings each level allows (ford: at low water).
             var open = new bool[rp.Links.Length];
