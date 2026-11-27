@@ -89,6 +89,8 @@ public sealed class CourseRiver
         return arr[i] * (1 - u) + arr[j] * u;
     }
 
+    /// <summary>Off: the clamp's kinks (the banks' edges are whole cells) slowed every boat in the bends.</summary>
+    public static bool EdgeClamp = false;
     public double Middle(double y) => At(Mid, y);
     public double WestAt(double y) => At(West, y);
     public double EastAt(double y) => At(East, y);
@@ -105,9 +107,38 @@ public sealed class CourseRiver
     public double Up(double y, double beam = 0.38)
     {
         double pinch = Shape.ByBeam ? Shape.Pinch - Math.Max(0, beam - 0.38) * 1.4 : Shape.Pinch;
-        return Middle(y) - (Shape.UpOff + (pinch - Shape.UpOff) * PinchAt(y));
+        double upOff = Shape.ByBeam && beam > 0.5 ? Shape.UpOff * 0.7 : Shape.UpOff;   // a barge keeps nearer the middle
+        double x = Middle(y) - (upOff + (pinch - upOff) * PinchAt(y));
+        // (the game's: at the map's south edge the smoothed middle runs off the water; kept in it there)
+        if (Shape.ByBeam && y > N - 12 && EdgeClamp)
+        {
+            double kept = Math.Min(Math.Max(x, WestMax(y, beam > 0.5 ? 2.1 : 1.05) + beam + Shape.Clear), Middle(y) + 1.0);
+            x += (kept - x) * Smoothstep((y - (N - 12)) / 8.0);
+        }
+        return x;
     }
-    public double Down(double y) => Middle(y) + Shape.DownOff;
+
+    /// <summary>The near bank's furthest-out water edge over a hull's length about row y.</summary>
+    public double WestMax(double y, double half)
+    {
+        double m = double.MinValue;
+        for (int d = -4; d <= 4; d++) m = Math.Max(m, WestAt(y + d * half / 4));
+        return m;
+    }
+    public double Down(double y, double beam = 0.38) =>
+        Middle(y) + (Shape.ByBeam && beam > 0.5 ? Shape.DownOff * 0.6 : Shape.DownOff);
+
+    /// <summary>The far bank's nearest water edge over a hull's length about row y.</summary>
+    public double EastMin(double y, double half)
+    {
+        double m = double.MaxValue;
+        for (int d = -4; d <= 4; d++) m = Math.Min(m, EastAt(y + d * half / 4));
+        return m;
+    }
+
+    /// <summary>The reach where boats lie (the quay and the posts) and the up lane moves out to pass them.</summary>
+    public double ReachTop => BerthY[0] - 3.0;
+    public double ReachBottom => WaitY[WaitY.Length - 1] + 3.0;
 
     public double QuayX(int k, double beam) => WestAt(BerthY[k]) + (Shape.ByBeam ? Shape.QuayFace + beam + Shape.Clear : Shape.QuayIn);
 

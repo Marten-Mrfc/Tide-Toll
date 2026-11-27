@@ -233,11 +233,19 @@ public partial class RiverBoats : Node3D
                 var fj = _f[j];
                 if (fj.P.Count == 0 || fj.Done) continue;
                 double gap = (fi.Length + fj.Length) / 2 + 1.2;
-                // i is coming up (not yet out), j is ahead of it (north) and turning: i holds.
-                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.OutProgress > 0 && fj.OutProgress < 1 && fj.Y < fi.Y && fi.Y - fj.Y < gap + 3.0)
+                bool jIn = fj.OutAt < 0 && !fj.Yielding && (fj.Speed > 0.05 || fj.Lag > 0.05);
+                // A: i is coming in, j is ahead of it (north) and on its way out (pushing off or turning), or is leaving
+                // the berth i is going to and has not yet passed it: i holds.
+                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.Y < fi.Y + 0.5 &&
+                    ((fj.OutProgress > 0 && fj.OutProgress < 1 && fi.Y - fj.Y < gap + 3.0) || (fj.Berth == fi.Berth && fi.Berth >= 0 && fi.Y - fj.Y < gap + 10.0)))
                     fi.Cap = fi.SAlong;
-                // i lies at the quay about to push off, j is coming up close below it: i waits to start.
-                if (fi.OutAt >= 0 && fi.OutProgress <= 0 && fj.OutAt < 0 && fj.Phase == BoatPhase.Arriving && fj.Y > fi.Y && fj.Y - fi.Y < gap + 3.0)
+                // B: i lies at the quay or a post and is to leave; j is coming in through the reach where boats lie (the
+                // river is too narrow for a barge to pass another there) and is not itself holding: i waits to push off.
+                if (fi.OutAt >= 0 && fi.OutProgress <= 0 && jIn && fj.Y > _river!.ReachTop && fj.Y < _river.ReachBottom + 4.0)
+                    fi.Cap = fi.SAlong;
+                // C: i is on its way out (still above j) and j is coming up close below it: i waits.
+                // (only in the reach where the up lane moves out to pass the lying boats; elsewhere the lanes are apart)
+                if (fi.OutAt >= 0 && fi.OutProgress > 0 && jIn && fj.Y > fi.Y && fj.Y - fi.Y < gap + 3.0 && fj.Y < _river!.ReachBottom + 4.0)
                     fi.Cap = fi.SAlong;
             }
         }

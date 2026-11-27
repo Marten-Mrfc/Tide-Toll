@@ -162,9 +162,9 @@ public partial class RiverLanding
                 float s = (float)CourseRiver.Smoothstep((u - 0.78f) / 0.22f);
                 wantYaw = holdYaw + Mathf.Wrap(yardYaw - holdYaw, -MathF.PI, MathF.PI) * s; wantR = Mathf.Lerp(holdR, yard, s); wantHook = Mathf.Lerp(1.9f, high, s); wheelSpeed = 1;
             }
-            if (_liftU >= 1f) Finish();
         }
         else wantHook = tipH(yard) - 1.4f;
+        if (_liftBerth >= 0 && _liftU >= 1f) { Finish(); wheelSpeed = 0; }
         // Eased toward the lift's pose (a new lift starts where the last one left the jib).
         _yaw += Mathf.Wrap(wantYaw - _yaw, -MathF.PI, MathF.PI) * Math.Min(1f, delta * 8f);
         _radius += (wantR - _radius) * Math.Min(1f, delta * 8f);

@@ -31,6 +31,9 @@ public sealed class BoatFollower
     public int OutAt = -1;
     public double OutS, ArcEndS;
     public bool Done;
+    /// <summary>Going out stern first (a barge: too long to turn in the river).</summary>
+    public bool Astern;
+    public const double CatchUp = 0.4;
     /// <summary>The furthest along its course the boat may go this step (giving way to a boat turning ahead of it;
     /// RiverBoats sets it each frame). It brakes for it, at most <see cref="CourseShape.Brake"/>.</summary>
     public double Cap = double.MaxValue;
@@ -46,7 +49,7 @@ public sealed class BoatFollower
     public void Begin(int id, double beam, double length, BoatPhase phase, int berth, int slot, double simY)
     {
         Id = id; Beam = beam; Length = length; Berth = berth; Slot = slot; Phase = phase;
-        P.Clear(); OutAt = -1; Done = false; _started = false; Speed = 0; SAlong = 0;
+        P.Clear(); OutAt = -1; Done = false; Astern = false; _started = false; Speed = 0; SAlong = 0;
         if (phase == BoatPhase.Leaving)
         {
             // Seen first already leaving (a loaded town): straight down the far lane.
@@ -59,7 +62,7 @@ public sealed class BoatFollower
             LaneIn(R.BerthY[berth], R.QuayX(berth, beam), Math.Max(simY, R.SimBerthY[berth]), R.SimBerthY[berth]);
         else
             LaneIn(R.PostY(Math.Max(0, slot), length), R.PostX(Math.Max(0, slot), beam, length), Math.Max(simY, R.SimWaitY[Math.Max(0, slot)]), R.SimWaitY[Math.Max(0, slot)],
-                _k.ByBeam ? _k.SLen * 1.6 : _k.SLen);
+                _k.ByBeam ? _k.SLen * (length > 3 ? 2.4 : 1.6) : _k.SLen);
         _hold = phase is BoatPhase.Moored or BoatPhase.Waiting;
         if (_hold) _a = P.Count - 1;
         P.Finish();
@@ -128,6 +131,8 @@ public sealed class BoatFollower
                 double o = CourseRiver.Smoothstep((wy - y) / 2.5), inn = CourseRiver.Smoothstep((by + _k.SLen - y) / _k.SLen);
                 x = px + (lane - px) * o;
                 x += (bx - x) * inn;
+                // it slips out from the post sideways, bow still up-river (a barge's stern would swing into the bank)
+                if (o < 1 && inn <= 0) { P.Add(x, y, ws + (bs - ws) * (wy - y) / (wy - by), -Math.PI / 2); y -= StepRows; continue; }
             }
             else
             {
@@ -148,31 +153,55 @@ public sealed class BoatFollower
         double sx = P.X[last], sy = P.Y[last], ss = P.Sim[last];
         int i0 = last;
         OutAt = last;
-        // A boat longer than half the river (a barge: 4.25 cells in a river 4 wide) cannot swing round in an arc: it
-        // pushes off to the middle and turns about its own middle there, drifting down with the stream.
-        bool pivot = _k.ByBeam && Length > 3.0;
-        double push = pivot ? Math.Max(_k.Push, R.Middle(sy + 0.9) - sx) : _k.Push;
-        for (int k = 1; k <= 10; k++)
+        // The game's: it lies bow up-river at the berth until it pushes off (the tangent would look ahead at the push).
+        if (_k.ByBeam) P.Head[last] = -Math.PI / 2;
+        // A boat longer than the river is wide (a barge: 4.25 cells in a river 4 wide) cannot swing round at all: it
+        // drops down stern first with the stream, as barges do on the ebb: it pushes off out into the far lane, bow
+        // still up-river, and lets the stream carry it down (the bow held up-river all the way).
+        Astern = _k.ByBeam && Length > 3.0;
+        int arcEnd;
+        if (Astern)
         {
-            double u = CourseRiver.Smoothstep(k / 10.0);
-            P.Add(sx + push * u, sy, ss + 0.4 * k / 10, -Math.PI / 2, _k.VArc);
+            double xd = R.Down(sy + 1.2, Beam);
+            for (int k = 1; k <= 30; k++)
+            {
+                double u = CourseRiver.Smoothstep(k / 30.0);
+                P.Add(sx + (xd - sx) * u, sy + 1.2 * k / 30, ss + 1.2 * k / 30, -Math.PI / 2, 2.2);
+            }
+            arcEnd = P.Count - 1;
+            double ye0 = P.Y[arcEnd], sim0 = ss + 1.2;
+            for (double y = ye0 + StepRows; y < R.N + 1.5; y += StepRows)
+            {
+                // bow up-river along the river (the lane's tangent turned about), so it follows the bends
+                double blend = CourseRiver.Smoothstep((y - ye0) / 4.0);
+                double x = xd + (R.Down(y, Beam) - xd) * blend, xn = xd + (R.Down(y + 0.5, Beam) - xd) * CourseRiver.Smoothstep((y + 0.5 - ye0) / 4.0);
+                P.Add(x, y, sim0 + (y - ye0) + BridgeMargin * WDown(y), Math.Atan2(-0.5, -(xn - x)), _k.VMax);
+            }
         }
-        double x0 = sx + push, xe = pivot ? x0 : R.Down(sy + 1.2);
-        double rad = (xe - x0) / 2, cx = x0 + rad, drift = 1.8;
-        const int n = 40;
-        for (int k = 1; k <= n; k++)
+        else
         {
-            double ph = Math.PI * k / n;
-            double x = cx - rad * Math.Cos(ph);
-            double y = sy - 0.45 * rad * Math.Sin(ph) + drift * CourseRiver.Smoothstep((double)k / n);
-            P.Add(x, y, ss + 0.4 + 2.0 * k / n, -Math.PI / 2 + ph, _k.VArc);
-        }
-        int arcEnd = P.Count - 1;
-        double ye = P.Y[arcEnd], simE = ss + 2.4;
-        for (double y = ye + StepRows; y < R.N + 1.5; y += StepRows)
-        {
-            double blend = CourseRiver.Smoothstep((y - ye) / 3.0);
-            P.Add(xe + (R.Down(y) - xe) * blend, y, simE + (y - ye) + BridgeMargin * WDown(y));
+            for (int k = 1; k <= 10; k++)
+            {
+                double u = CourseRiver.Smoothstep(k / 10.0);
+                P.Add(sx + _k.Push * u, sy, ss + 0.4 * k / 10, -Math.PI / 2, _k.VArc);
+            }
+            double x0 = sx + _k.Push, xe = R.Down(sy + 1.2, Beam);
+            double rad = (xe - x0) / 2, cx = x0 + rad, drift = 1.8;
+            const int n = 40;
+            for (int k = 1; k <= n; k++)
+            {
+                double ph = Math.PI * k / n;
+                double x = cx - rad * Math.Cos(ph);
+                double y = sy - 0.45 * rad * Math.Sin(ph) + drift * CourseRiver.Smoothstep((double)k / n);
+                P.Add(x, y, ss + 0.4 + 2.0 * k / n, -Math.PI / 2 + ph, _k.VArc);
+            }
+            arcEnd = P.Count - 1;
+            double ye = P.Y[arcEnd], simE = ss + 2.4;
+            for (double y = ye + StepRows; y < R.N + 1.5; y += StepRows)
+            {
+                double blend = CourseRiver.Smoothstep((y - ye) / 3.0);
+                P.Add(xe + (R.Down(y, Beam) - xe) * blend, y, simE + (y - ye) + BridgeMargin * WDown(y));
+            }
         }
         _a = i0; _b = P.Count;
         P.Finish();
@@ -198,7 +227,10 @@ public sealed class BoatFollower
             vcap = Math.Min(vcap, Math.Sqrt(vl * vl + 2 * _k.Brake * (look - SAlong)));
         }
         double vstop = Math.Sqrt(Math.Max(0.0, 2 * _k.Brake * e));
-        double vdes = Math.Min(vcap, Math.Min(vstop, _k.VMax));
+        // Far behind (it gave way to another boat, or dropped down astern) it may sail a little faster to catch up: up
+        // to CatchUp cells a second more (0.4 a tick at most), in proportion to how far it is behind beyond two cells.
+        double boost = _k.ByBeam ? Math.Clamp((Lag - 2.0) * 0.5, 0, CatchUp) : 0;
+        double vdes = Math.Min(vcap * (1 + boost / _k.VMax), Math.Min(vstop, _k.VMax + boost));
         Speed = vdes > Speed ? Math.Min(vdes, Speed + _k.Accel * dt) : Math.Max(vdes, Speed - _k.Brake * dt);
         SAlong = Math.Min(tgt, SAlong + Speed * dt);
         P.Point(SAlong, out double x, out double y, out double h, out _);

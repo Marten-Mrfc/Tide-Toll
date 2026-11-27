@@ -125,7 +125,9 @@ public partial class RiverBoats
         {
             wk.Transparency = 1f - 0.85f * _wakeA[i];
             float half = (float)(barge ? BargeLength : RowLength) * Cell / 2f;
-            wk.Position = new Vector3(0, 0, half - 1.6f);
+            // Going astern (a barge dropping down), the wake trails from the bow: the V turned about.
+            wk.Position = f.Astern && f.OutAt >= 0 ? new Vector3(0, 0, -half + 1.6f) : new Vector3(0, 0, half - 1.6f);
+            wk.Rotation = new Vector3(0, f.Astern && f.OutAt >= 0 ? MathF.PI : 0f, 0);
             wk.Scale = new Vector3((barge ? 1.25f : 0.8f) * (0.6f + 0.4f * _wakeA[i]), 1, (barge ? 1.3f : 0.75f) * (0.45f + 0.55f * _wakeA[i]));
         }
         // A pennant on a full boat leaving, at the stern.

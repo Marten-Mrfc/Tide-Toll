@@ -34,13 +34,15 @@ public partial class BoatsTest : TownTestBase
     private int[] _lastId = Array.Empty<int>();
     private float[] _lastLine = Array.Empty<float>(), _lastPlank = Array.Empty<float>();
     private bool[] _waited = Array.Empty<bool>();
-    private double[] _yieldedRecently = Array.Empty<double>();
+    private double[] _yieldedRecently = Array.Empty<double>(), _sinceOut = Array.Empty<double>(), _lastLag = Array.Empty<double>();
+    private bool[] _catching = Array.Empty<bool>();
     private double _worstYield;
     private float _lastWheel;
     private readonly Vector2[] _ha = new Vector2[6], _hb = new Vector2[6];
     private string _firstFault = "";
     private readonly System.Collections.Generic.List<string> _soft = new();
     private readonly System.Collections.Generic.Dictionary<string, string> _first = new();
+    private readonly System.Collections.Generic.Dictionary<string, int> _kinds = new();
     private System.Collections.Generic.IEnumerable<string> _firsts => System.Linq.Enumerable.Select(_first, kv => kv.Key + ": " + kv.Value);
 
     private void Soft(bool ok, string what) { if (!ok) _soft.Add(what); }
@@ -122,8 +124,8 @@ public partial class BoatsTest : TownTestBase
         Soft(boatBytes <= 16, $"the boats allocate nothing per frame ({boatBytes} B)");
         Soft(perFrame < Perf.AllocGate1x, $"a frame allocates under game-perf's 1x gate ({perFrame} B, gate {Perf.AllocGate1x})");
         Soft(_samples > 1000, $"enough boats sampled ({_samples})");
-        Notes.Add("first faults: " + string.Join(" | ", _firsts));
-        Check(_soft.Count == 0, string.Join("; ", _soft) + " -- " + string.Join(" | ", _firsts));
+        Notes.Add("first faults: " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
+        Check(_soft.Count == 0, string.Join("; ", _soft) + " -- " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
         Notes.Add($"fps={_fps} frames={_frames} samples={_samples} step={_worstStep:0.000}/tick turn={_worstTurn * 180 / Math.PI:0.0}deg/tick sail={_worstSail:0.00} turnlag={_worstTurnLag:0.00} post={_worstPost:0.00} yield={_worstYield:0.00} across={_worstAcross:0.00} " +
                   $"lifts={land.Lifts - lifts0} loads={seen} bytes={perFrame} boatbytes={boatBytes}");
     }
@@ -137,7 +139,9 @@ public partial class BoatsTest : TownTestBase
     private void Fault(ref long counter, string kind, string what)
     {
         counter++;
-        if (!_first.ContainsKey(kind)) _first[kind] = what + $" t={T.Time:0.0}";
+        string k2 = kind + ":" + (what.Contains("turn") ? "turn" : what.Contains("sailing") ? "sail" : what.Contains("post") ? "post" : what.Contains("across") ? "across" : what.Contains("stepped") ? "step" : "other");
+        _kinds[k2] = (_kinds.TryGetValue(k2, out var c) ? c : 0) + 1;
+        if (!_first.ContainsKey(k2)) _first[k2] = what + $" t={T.Time:0.0}";
     }
 
     private void Sample()
@@ -146,7 +150,7 @@ public partial class BoatsTest : TownTestBase
         var t = T; var b = Main.Boats; var c = b.Course;
         if (c == null) return;
         int n = t.BoatCount;
-        if (_last.Length != n) { _last = new Vector2[n]; _lastH = new double[n]; _lastId = new int[n]; _lastLine = new float[n]; _lastPlank = new float[n]; _waited = new bool[n]; _yieldedRecently = new double[n]; for (int i = 0; i < n; i++) _lastId[i] = -2; }
+        if (_last.Length != n) { _last = new Vector2[n]; _lastH = new double[n]; _lastId = new int[n]; _lastLine = new float[n]; _lastPlank = new float[n]; _waited = new bool[n]; _yieldedRecently = new double[n]; _sinceOut = new double[n]; _lastLag = new double[n]; _catching = new bool[n]; for (int i = 0; i < n; i++) _lastId[i] = -2; }
         double now = t.Time - TownRules.Dt * (1 - Main.Driver.Alpha);
         double dt = double.IsNaN(_clock) ? 0 : now - _clock;
         _clock = now;
@@ -168,7 +172,7 @@ public partial class BoatsTest : TownTestBase
                 double step = at.DistanceTo(_last[i]), turn = Math.Abs(BoatPath.Wrap(f.Heading - _lastH[i]));
                 _worstStep = Math.Max(_worstStep, step / dt * TownRules.Dt);
                 _worstTurn = Math.Max(_worstTurn, turn / dt * TownRules.Dt);
-                if (step > 3.6 * dt + 0.02) Fault(ref _far, "far", $"boat {i} stepped {step:0.000} cells in {dt:0.000} s");
+                if (step > (3.6 + BoatFollower.CatchUp) * dt + 0.02) Fault(ref _far, "far", $"boat {i} stepped {step:0.000} cells in {dt:0.000} s");
                 if (turn > 100 * Math.PI / 180 * dt + 0.002) Fault(ref _far, "far", $"boat {i} turned {turn:0.000} rad in {dt:0.000} s");
                 _worstRate = Math.Max(_worstRate, Math.Max(Math.Abs(b.LineOut(i) - _lastLine[i]), Math.Abs(b.PlankDown(i) - _lastPlank[i])) / dt);
             }
@@ -185,8 +189,21 @@ public partial class BoatsTest : TownTestBase
                 // Giving way to another boat (holding back while it turns or comes in): up to five cells more behind.
                 if (f.Yielding || _yieldedRecently[i] > 0) _worstYield = Math.Max(_worstYield, f.Lag);
                 _yieldedRecently[i] = f.Yielding ? 6.0 : Math.Max(0, _yieldedRecently[i] - dt);
+                // After giving way it catches up: while still beyond the bounds it never falls further behind.
+                if (f.Yielding) _catching[i] = true;
                 double more = _yieldedRecently[i] > 0 ? 5.0 : 0;
-                if (f.OutAt >= 0 && f.Lag > 5.2 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind in the turn");
+                if (_catching[i] && !f.Yielding && _yieldedRecently[i] <= 0)
+                {
+                    if (f.Lag > _lastLag[i] + 0.01) _catching[i] = false; else more = Math.Max(0, f.Lag - len);
+                }
+                _lastLag[i] = f.Lag;
+                // The turn after leaving: up to six cells behind, caught up within six seconds of the turn's end
+                // (then a boat's length, as sailing).
+                if (f.OutAt >= 0 && f.OutProgress >= 1) _sinceOut[i] += dt; else _sinceOut[i] = 0;
+                bool turning = f.OutAt >= 0 && _sinceOut[i] < 6.0;
+                if (turning && f.Lag > 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind in the turn");
+                // (a barge drops down astern, slower through the bends: a cell more)
+                if (f.OutAt >= 0 && !turning && f.Lag > len + (f.Astern ? 1.6 : 0.6) + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing out v {f.Speed:0.00} y {f.Y:0.00} yield {f.Yielding} astern {f.Astern}");
                 if (f.OutAt < 0 && !_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 0.6 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing in");
                 if (_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind from its post");
                 // Across: from the river's middle line where the boat is drawn (the simulation's place across the river,
@@ -199,7 +216,7 @@ public partial class BoatsTest : TownTestBase
             foreach (var p in _ha)
             {
                 double y = p.Y;
-                if (y < 0 || y > c.N) continue;
+                if (y < 0 || y > c.N - 1) continue;   // (the last row: boats come in over the map's edge)
                 double w = c.WestAt(y), e = c.EastAt(y);
                 double qc = (c.BerthY[0] + c.BerthY[1]) / 2;     // the quay: 18 m (9 cells) about its middle
                 bool quay = y > qc - 4.5 && y < qc + 4.5;
@@ -217,7 +234,7 @@ public partial class BoatsTest : TownTestBase
                 var g = b.Follower(j);
                 if (g == null || !b.Drawn(j)) continue;
                 Hull(g, b.Shown(j), _hb);
-                if (Overlap(_ha, _hb)) { Fault(ref _overlaps, "overlap", $"boats {i} ({v.Phase}) and {j} ({t.Boat(j).Phase}) at {at} and {b.Shown(j)}"); }
+                if (Overlap(_ha, _hb)) { Fault(ref _overlaps, "overlap", $"boats {i} ({v.Phase} out {f.OutAt} {f.OutProgress:0.00} v {f.Speed:0.00} yield {f.Yielding} len {f.Length}) and {j} ({t.Boat(j).Phase} out {g.OutAt} {g.OutProgress:0.00} v {g.Speed:0.00} yield {g.Yielding} len {g.Length} head {g.Heading:0.00}) at {at} and {b.Shown(j)}"); }
             }
         }
     }
