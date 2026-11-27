@@ -392,7 +392,7 @@ public partial class RiverBoats : Node3D
                     fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
                 // G: i is coming in (or slipping its post) and j is going out toward it or alongside it in water too narrow
                 // for both (closer across than both beams and 0.6): i holds until j has gone by.
-                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.Y < fi.Y + 0.5 * (fi.Length + fj.Length) && fi.Y - fj.Y < gap + stop + 2.0 &&
+                if (fi.OutAt < 0 && fj.OutAt >= 0 && fj.OutProgress > 0 && fj.Y < fi.Y + 0.5 * (fi.Length + fj.Length) && fi.Y - fj.Y < gap + stop + 2.0 &&
                     Math.Abs(fi.X - fj.X) < fi.Beam + fj.Beam + 0.6)
                     fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
                 // J: i is going out and j is turning (or pushing off) near it: i holds until j's turn is done (a turning
@@ -411,8 +411,10 @@ public partial class RiverBoats : Node3D
                     fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
                 // B: i lies at the quay or a post and is to leave; j is coming in through the reach where boats lie (the
                 // river is too narrow for a barge to pass another there) and is not itself holding: i waits to push off.
-                if (fi.OutAt >= 0 && fi.OutProgress <= 0 && jIn && fj.Berth != fi.Berth && fj.Y > _river!.ReachTop && fj.Y < _river.ReachBottom + 4.0)
-                    fi.Cap = fi.SAlong;
+                // (hard: it waits however long; a boat coming in goes on to its post or berth, out of the lane)
+                bool jMoving = fj.OutAt < 0 && (fj.Speed > 0.05 || fj.Lag > 0.05);
+                if (fi.OutAt >= 0 && fi.OutProgress <= 0 && jMoving && fj.Berth != fi.Berth && fj.Y > _river!.ReachTop && fj.Y < _river.ReachBottom + 4.0)
+                    fi.HardCap = Math.Min(fi.HardCap, fi.SAlong);
                 // C: i is on its way out (still above j) and j is coming up close below it: i waits.
                 // (only in the reach where the up lane moves out to pass the lying boats; elsewhere the lanes are apart)
                 if (fi.OutAt >= 0 && fi.OutProgress > 0 && jIn && fj.Y > fi.Y && fj.Y - fi.Y < gap + 3.0 && fj.Y < _river!.ReachBottom + 4.0)

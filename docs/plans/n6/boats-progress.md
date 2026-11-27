@@ -221,3 +221,6 @@ At 14:38 a command of mine whose first step failed (`mkdir` of the lock: someone
 - **game-boats: FAIL** (see "Final game-boats" above). The river is the same at 30, 60 and 120 fps (0.0000 cells over 8956 places). One overlap event, plus a few frames of the leaf and a walker, remain at every rate.
 - **game-river: FAIL** on the coarse along-the-course guard: "boat 0 ... 24.53 cells behind, Arriving; drawn y 97.05, sim y 76.00", with no hold recorded on the boat at that check. Neither "closing the gap since the last check" nor a record of recent holds (`BoatFollower.HeldFor`) exempts it. I have not found the cause.
 - Strips: retaken with commit 69a5955 (`docs/plans/n6/strips/after/`; full size `build/n6/strips-after3/`). I did not look at them frame by frame this round.
+
+### Last change (15:20)
+A boat going out now waits at its berth (a hard hold) while a boat coming in moves through the reach; the rule that holds a boat coming in for one going out applies only once that one has started. game-boats at 60/30/120 afterwards: unchanged, the same overlap event (745 / 373 / 1491 frames), the leaf (36 / 18 / 70) and the walker (7 / 4 / 14). The barge in that event had already started out before the rowboat came into the reach.
