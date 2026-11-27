@@ -357,7 +357,8 @@ public partial class RiverBoats : Node3D
             double toLeaf = up ? front - (dr + 1.15) : (dr - 0.15) - front;     // distance to stop short of the leaf
             bool under = fi.Y + half > dr - 0.2 && fi.Y - half < dr + 1.2;
             if (under || (toLeaf > -0.2 && toLeaf < 4.0 + stop)) at = true;
-            if (under) underAny = true;
+            // (a boat too close to stop short of the leaf counts as under it: the leaf stays up for it)
+            if (under || (toLeaf >= -0.2 && toLeaf < fi.Speed * fi.Speed / 8.0 + 0.3)) underAny = true;
             if (!under && toLeaf >= 0 && toLeaf < 3.0 + stop && BridgeShown < 1.15f) fi.HardCap = Math.Min(fi.HardCap, fi.SAlong + toLeaf);
         }
         AtBridge = at;
