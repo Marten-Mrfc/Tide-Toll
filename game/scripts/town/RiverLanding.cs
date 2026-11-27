@@ -1,0 +1,227 @@
+using System;
+using Godot;
+using TideToll.Sim.Town;
+
+namespace TideToll.Game;
+
+/// <summary>
+/// Night 6 (boats-build-sheet.md, items 4 and 5; boats-design.md part C): the landing as a quay that works. A timber
+/// quay on piles along the near bank (quay-deck.glb: planks in two tones, a kerb, the string piece, piles with pale
+/// caps, a bollard with a coil of line and an iron ladder at each berth), its two berths a barge's length apart where
+/// the boats' course lies them (<see cref="CourseRiver.BerthY"/>); it replaces the short jetty. Behind it, inside the
+/// landing's plot, the yard: a stack on a pallet for each good a boat wants now (quay-stack-*.glb). A sign at each
+/// berth, leaning back so it reads from above: the good's icon, a bar of how much is aboard, the bar's colour the time
+/// left (green plenty, thatch some, brick little), a brick mark for a skipper's request. The crane and loading by hand
+/// are RiverLanding.Crane.cs. Built once per river; per frame it only moves and recolours what it built.
+/// </summary>
+public partial class RiverLanding : Node3D
+{
+    public const float Cell = TownGround.Cell;
+    /// <summary>How far the quay's water face stands out over the water (metres; the course's CourseShape.QuayFace).</summary>
+    public const float FaceOut = 0.7f;
+    private TownDriver _drv = null!;
+    private RiverBoats _boats = null!;
+    private RiverPlan? _plan;
+    private Node3D? _root;
+    private float _edge, _cz, _reveal;           // the water's edge (x, metres), the quay's middle (z, metres)
+    private readonly float[] _berthZ = new float[2];
+    private readonly Node3D?[] _stack = new Node3D?[6];
+    private readonly float[] _stackA = new float[6];
+    private readonly Vector3[] _stackAt = new Vector3[6];
+    private readonly Node3D?[] _sign = new Node3D?[2];
+    private readonly Sprite3D?[] _icon = new Sprite3D?[2];
+    private readonly MeshInstance3D?[] _bar = new MeshInstance3D?[2], _mark = new MeshInstance3D?[2];
+    private readonly float[] _barShown = new float[2], _signA = new float[2];
+    private readonly Good[] _signGood = { Good.None, Good.None };
+    private readonly int[] _signBoat = { -1, -1 };
+    private StandardMaterial3D _green = null!, _thatch = null!, _brick = null!;
+    private readonly Texture2D?[] _goodIcon = new Texture2D?[6];
+
+    public bool Built => _root != null;
+    public bool Shown => _root != null && _root.Visible;
+
+    public void Init(TownDriver drv, RiverBoats boats) { _drv = drv; _boats = boats; }
+
+    /// <summary>For tests: what berth k's sign says ("" when no boat is at it): good, loaded of wanted, time-left
+    /// colour (plenty, some, little), and "request" for a skipper's.</summary>
+    public string SignText(int k)
+    {
+        var t = _drv.Town;
+        int i = BoatFor(t, k);
+        if (i < 0) return "";
+        var v = t.Boat(i);
+        return $"{v.Good} {v.Loaded} of {v.Want}, time {TimeWord(v)}" + (v.Request ? ", request of " + v.Skipper : "");
+    }
+
+    private static string TimeWord(BoatView v)
+    {
+        double f = v.PatienceMax > 0 ? v.Patience / v.PatienceMax : 1;
+        return v.Phase != BoatPhase.Moored || f > 0.5 ? "plenty" : f > 0.25 ? "some" : "little";
+    }
+
+    /// <summary>The boat slot at berth k (coming in to it or lying at it), or -1.</summary>
+    private static int BoatFor(Town t, int k)
+    {
+        for (int i = 0; i < t.BoatCount; i++)
+        {
+            var v = t.Boat(i);
+            if (v.Berth == k && v.Phase is BoatPhase.Arriving or BoatPhase.Moored) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>Berth k's bollard (the mooring line's end) and the quay's edge by the hold (the gangplank's end).</summary>
+    public bool BerthPoints(int k, out Vector3 bollard, out Vector3 edge)
+    {
+        bollard = edge = default;
+        if (_root == null || k < 0 || k > 1) return false;
+        float deckX = _edge + FaceOut - 2.0f;              // the deck model's origin (its water face at x = 2.0)
+        bollard = new Vector3(deckX + 1.7f, 0.85f, _berthZ[k] - 1.6f);
+        edge = new Vector3(deckX + 1.95f, 0.5f, _berthZ[k] + 0.3f);
+        return true;
+    }
+
+    private void BuildQuay(Town t, RiverPlan rp)
+    {
+        _root?.QueueFree();
+        _root = new Node3D { Name = "Quay", Visible = false };
+        AddChild(_root);
+        _plan = rp;
+        var course = _boats.Course!;
+        double c = (course.BerthY[0] + course.BerthY[1]) / 2;
+        _edge = (float)course.WestAt(c) * Cell;
+        _cz = (float)c * Cell;
+        _berthZ[0] = (float)course.BerthY[0] * Cell; _berthZ[1] = (float)course.BerthY[1] * Cell;
+        // The deck: its model's x = 2.0 m is the water face; set FaceOut over the water.
+        if (ModelLib.Has("quay-deck"))
+        {
+            var deck = ModelLib.Instance("quay-deck", "Deck");
+            deck.Position = new Vector3(_edge + FaceOut - 2.0f, 0, _cz);
+            _root.AddChild(deck);
+        }
+        _green = Palette.Unlit(Palette.CastIronGreen); _thatch = Palette.Unlit(Palette.Thatch); _brick = Palette.Unlit(Palette.Brick);
+        BuildYard(t, rp);
+        for (int k = 0; k < 2; k++) BuildSign(k);
+        BuildCrane(t);
+    }
+
+    /// <summary>The yard: inside the landing's plot, behind the quay's kerb, two by two stacks (grain, flour, wool, cloth).</summary>
+    private void BuildYard(Town t, RiverPlan rp)
+    {
+        var p = rp.PlotOf(RiverPlotKind.Landing);
+        float x0 = p.X * Cell + 0.4f, x1 = Math.Min((p.X + p.W) * Cell, _edge + FaceOut - 2.0f - 0.6f) - 0.3f;
+        float z0 = p.Y * Cell + 0.4f, z1 = (p.Y + p.H) * Cell - 0.4f;
+        if (x1 - x0 < 2.2f) { x0 = x1 - 2.2f; }
+        Good[] goods = { Good.Grain, Good.Flour, Good.Wool, Good.Cloth };
+        string[] model = { "quay-stack-grain", "quay-stack-flour", "quay-stack-wool", "quay-stack-cloth" };
+        for (int g = 0; g < 4; g++)
+        {
+            int col = g % 2, row = g / 2;
+            var at = new Vector3(x0 + (x1 - x0) * (0.27f + 0.5f * col), 0, z0 + (z1 - z0) * (0.27f + 0.5f * row));
+            _stackAt[(int)goods[g]] = at;
+            if (!ModelLib.Has(model[g])) continue;
+            var s = new Node3D { Name = "Stack" + goods[g], Position = at, Rotation = new Vector3(0, MathF.PI / 2f, 0), Scale = Vector3.One * 0.01f, Visible = false };
+            s.AddChild(ModelLib.Instance(model[g], "Model"));
+            _root!.AddChild(s);
+            _stack[(int)goods[g]] = s;
+        }
+    }
+
+    /// <summary>A berth's sign on the quay's land side by the berth: two posts, a board leaning back 50 degrees toward the
+    /// south (the camera's side), the good's icon on it, a bar below, a brick mark in the corner for a request.</summary>
+    private void BuildSign(int k)
+    {
+        var s = new Node3D { Name = "Sign" + k, Position = new Vector3(_edge + FaceOut - 2.0f + 0.35f, 0.5f, _berthZ[k]), Scale = Vector3.One * 0.85f };
+        var wood = Palette.Matte(Palette.PackedEarth);
+        for (int sx = -1; sx <= 1; sx += 2)
+            s.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.14f, 1.3f, 0.14f), Material = wood }, Position = new Vector3(sx * 0.85f, 0.65f, 0) });
+        var board = new Node3D { Name = "Board", Position = new Vector3(0, 1.35f, 0), Rotation = new Vector3(-MathF.PI * 50f / 180f, 0, 0) };
+        s.AddChild(board);
+        board.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.1f, 1.5f, 0.1f), Material = Palette.Matte(Palette.Limewash) } });
+        board.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.25f, 1.65f, 0.06f), Material = wood }, Position = new Vector3(0, 0, -0.04f) });
+        _icon[k] = new Sprite3D { Name = "Icon", Position = new Vector3(0, 0.2f, 0.07f), Shaded = false, DoubleSided = false, Modulate = new Color(1, 1, 1, 0) };
+        board.AddChild(_icon[k]);
+        board.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.8f, 0.26f, 0.04f), Material = Palette.Unlit(Palette.Ink) }, Position = new Vector3(0, -0.5f, 0.06f) });
+        _bar[k] = new MeshInstance3D { Name = "Bar", Mesh = new BoxMesh { Size = new Vector3(1.7f, 0.18f, 0.04f) }, Position = new Vector3(0, -0.5f, 0.09f), MaterialOverride = _green, Scale = new Vector3(0.01f, 1, 1) };
+        board.AddChild(_bar[k]);
+        _mark[k] = new MeshInstance3D { Name = "Request", Mesh = new CylinderMesh { TopRadius = 0.2f, BottomRadius = 0.2f, Height = 0.05f, Material = _brick }, Position = new Vector3(0.78f, 0.5f, 0.08f), Rotation = new Vector3(MathF.PI / 2f, 0, 0), Visible = false };
+        board.AddChild(_mark[k]);
+        _root!.AddChild(s);
+        _sign[k] = s;
+    }
+
+    private Texture2D? Icon(Good g)
+    {
+        int gi = (int)g;
+        if (gi < 0 || gi >= _goodIcon.Length) return null;
+        return _goodIcon[gi] ??= TownHud.IconOr("good-" + g.ToString().ToLowerInvariant(), "good-grain");
+    }
+
+    public void Frame(Town t, float delta)
+    {
+        var rp = t.RiverPlan;
+        if (rp == null || _boats.Course == null) { if (_root != null) _root.Visible = false; return; }
+        if (!ReferenceEquals(rp, _plan) || _root == null) BuildQuay(t, rp);
+        bool given = t.RiverPlotGiven(rp.PlotOf(RiverPlotKind.Landing).Id);
+        _reveal = given ? Math.Min(1f, _reveal + delta * 2f) : 0f;
+        _root!.Visible = _reveal > 0;
+        if (!given) return;
+        _root.Scale = new Vector3(1, Math.Max(0.05f, _reveal), 1);
+        Signs(t, delta);
+        Yard(t, delta);
+        CraneFrame(t, delta);
+    }
+
+    private void Signs(Town t, float delta)
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            if (_sign[k] == null) continue;
+            int i = BoatFor(t, k);
+            float want = 0;
+            if (i >= 0)
+            {
+                var v = t.Boat(i);
+                if (v.Good != _signGood[k] || v.Id != _signBoat[k])
+                {
+                    _signGood[k] = v.Good; _signBoat[k] = v.Id;
+                    var tex = Icon(v.Good);
+                    _icon[k]!.Texture = tex;
+                    if (tex != null) _icon[k]!.PixelSize = 1.0f / Math.Max(1, tex.GetHeight());
+                    _mark[k]!.Visible = v.Request;
+                }
+                want = v.Want > 0 ? Math.Min(1f, v.Loaded / (float)v.Want) : 0;
+                double f = v.PatienceMax > 0 ? v.Patience / v.PatienceMax : 1;
+                var m = v.Phase != BoatPhase.Moored || f > 0.5 ? _green : f > 0.25 ? _thatch : _brick;
+                if (_bar[k]!.MaterialOverride != m) _bar[k]!.MaterialOverride = m;
+            }
+            _signA[k] = Mathf.MoveToward(_signA[k], i >= 0 ? 1f : 0f, delta * 2.5f);
+            _icon[k]!.Modulate = new Color(1, 1, 1, _signA[k]);
+            _barShown[k] = i >= 0 ? Mathf.MoveToward(_barShown[k], want, delta * 1.5f) : Mathf.MoveToward(_barShown[k], 0, delta * 2f);
+            _bar[k]!.Scale = new Vector3(Math.Max(0.01f, _barShown[k]), 1, 1);
+            _bar[k]!.Position = new Vector3(-0.85f * (1 - _barShown[k]), -0.5f, 0.09f);
+        }
+    }
+
+    /// <summary>A stack for each good a boat at the landing or coming to it wants (and grain, the first good).</summary>
+    private void Yard(Town t, float delta)
+    {
+        for (int g = 0; g < _stack.Length; g++)
+        {
+            var s = _stack[g];
+            if (s == null) continue;
+            bool want = g == (int)Good.Grain;
+            for (int i = 0; i < t.BoatCount && !want; i++)
+            {
+                var v = t.Boat(i);
+                if ((int)v.Good == g && v.Phase is BoatPhase.Arriving or BoatPhase.Moored or BoatPhase.Waiting) want = true;
+            }
+            _stackA[g] = Mathf.MoveToward(_stackA[g], want ? 1f : 0f, delta * 1.5f);
+            s.Visible = _stackA[g] > 0.01f;
+            s.Scale = Vector3.One * Math.Max(0.01f, 0.8f * _stackA[g]);
+        }
+    }
+
+    /// <summary>Where villagers set down a good in the yard (metres in the map's frame).</summary>
+    public Vector3 StackAt(Good g) => (int)g >= 0 && (int)g < _stackAt.Length ? _stackAt[(int)g] : default;
+}

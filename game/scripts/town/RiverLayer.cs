@@ -98,7 +98,7 @@ public partial class RiverLayer : Node3D
         _tidePost.Visible = false;
         AddChild(_tidePost);
         _craneSide = side;
-        MakeCrane(cx, half, side, craneZ);
+        // Night 6: the crane that loads stands on the quay (RiverLanding.Crane.cs); the old swinging one is not made.
         // Round n3 (RV): reeds and stones along both banks.
         AddChild(RiverBanks.Build(_drv.Town, rp));
     }
@@ -171,8 +171,9 @@ public partial class RiverLayer : Node3D
         }
         else if (p.Kind == RiverPlotKind.Landing)
         {
-            // The landing reaches out over the water: its footprint is on the bank, so let it overhang a little.
-            root = Fit(model, fw * 1.15f, fh * 1.15f, yaw, 0.95f);
+            // Night 6: the quay, the yard and the signs replace the short jetty (RiverLanding); the plot's node stays
+            // (it pops in and tests find it), empty.
+            root = new Node3D();
         }
         else root = Fit(model, fw, fh, yaw, p.Kind == RiverPlotKind.Cottage ? 0.78f : 0.88f);
         root.Name = $"RiverPlot{p.Id}";

@@ -34,6 +34,8 @@ public class BoatCourseTests
         using var js = JsonDocument.Parse(File.ReadAllText(Path.Combine(Track, "river.json")));
         var r = js.RootElement;
         double[] Arr(string k) => r.GetProperty(k).EnumerateArray().Select(e => e.GetDouble()).ToArray();
+        if (shape.ByBeam) shape.DrawRow = r.GetProperty("drawRow").GetInt32();
+        if (shape.ByBeam) shape.ClearRows = new[] { r.GetProperty("fordRow").GetInt32(), r.GetProperty("drawRow").GetInt32(), r.GetProperty("ferryRow").GetInt32(), r.GetProperty("footRow").GetInt32() };
         var river = new CourseRiver(shape, Arr("courseX"), Arr("west"), Arr("east"), Arr("berthY"), Arr("waitY"), r.GetProperty("landingRow").GetInt32());
         var visit = new List<Tick>();
         var lines = File.ReadAllLines(Path.Combine(Track, "boats.csv"));
@@ -58,7 +60,7 @@ public class BoatCourseTests
         var w = visit.FirstOrDefault(v => v.Phase == BoatPhase.Waiting);
         if (w != null) slot = Enumerable.Range(0, 3).OrderBy(k => Math.Abs(river.SimWaitY[k] - w.Y)).First();
         bool barge = visit[0].Kind == BoatKind.Barge;
-        f.Begin(33, barge ? 0.65 : 0.37, barge ? 4.25 : 2.1, visit[0].Phase, visit[0].Berth, slot, visit[0].Y);
+        f.Begin(33, barge ? 0.72 : 0.38, barge ? 4.25 : 2.1, visit[0].Phase, visit[0].Berth, slot, visit[0].Y);
         var outp = new List<(double, double, double, double, BoatPhase)>();
         var last = visit[0].Phase;
         foreach (var t in visit)
@@ -129,9 +131,9 @@ public class BoatCourseTests
         Assert.True(turn <= 10.5 * Math.PI / 180, $"boat {id}: the bow turned {turn * 180 / Math.PI:0.0} degrees in one tick");
         Assert.True(sail <= Math.Max(len, 2.5), $"boat {id}: {sail:0.00} cells behind while sailing");
         Console.WriteLine($"COURSE {id}: step {step:0.000} turn {turn * 180 / Math.PI:0.0} sail {sail:0.00} fromPost {fromPost:0.00} turnLag {turnLag:0.00} after {after:0.00}");
-        // The drawn post stands up to 2.3 cells below the simulation's waiting place (a barge's length apart): from it
-        // to the berth the drawn boat may be that much more behind.
-        Assert.True(fromPost <= len + 2.6, $"boat {id}: {fromPost:0.00} cells behind from the post to the berth");
+        // The drawn posts stand a barge's length apart below the quay (and below a crossing), up to about five cells
+        // from the simulation's waiting places: from a post to the berth the drawn boat may be that much more behind.
+        Assert.True(fromPost <= len + 6.0, $"boat {id}: {fromPost:0.00} cells behind from the post to the berth");
         Assert.True(after <= 1.5, $"boat {id}: {after:0.00} cells behind six seconds after leaving");
         Assert.True(turnLag <= 5.2, $"boat {id}: {turnLag:0.00} cells behind in the turn");
     }

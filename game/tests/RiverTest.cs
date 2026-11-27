@@ -187,13 +187,24 @@ public partial class RiverTest : TownTestBase
         {
             var b = t.Boat(i);
             bool on = b.Phase != BoatPhase.Gone && b.Id >= 0;
-            Check(Main.Boats.Drawn(i) == on, $"boat {i} drawn when on the river");
+            // Night 6 (boats-build-sheet.md): boats sail a course of their own, never ahead of the simulation. A boat gone
+            // from the simulation may still be drawn sailing off the end of its course (south edge), never one that is not.
+            var fo = Main.Boats.Follower(i);
+            if (on) Check(Main.Boats.Drawn(i), $"boat {i} drawn when on the river");
+            else Check(!Main.Boats.Drawn(i) || (fo != null && fo.OutAt >= 0 && fo.Y > T.Plan.Map.Size - 8), $"boat {i} drawn only while on the river or sailing off its course's end");
             if (!on) continue;
             var at = new Vector2((float)(b.PrevX + (b.X - b.PrevX) * a), (float)(b.PrevY + (b.Y - b.PrevY) * a));
-            Check(Main.Boats.Shown(i).DistanceTo(at) < 0.75f, $"boat {i} drawn where it is ({Main.Boats.Shown(i)} vs {at})");
+            var sh = Main.Boats.Shown(i);
+            double len = fo?.Length ?? 2.1, lag = Main.Boats.Behind(i);
+            Check(lag >= -1e-6, $"boat {i} never ahead of the simulation ({lag:0.000})");
+            double mid = Main.Boats.Course?.Middle(sh.Y) ?? at.X;   // the river's middle where it is drawn (the simulation's x, smoothed)
+            Check(Math.Abs(sh.X - mid) <= 1.7, $"boat {i} across the river within 1.7 cells of the simulation ({sh} vs {at}, middle {mid:0.00})");
+            Check(lag <= (fo != null && fo.OutAt >= 0 ? 5.2 : len + 6.0), $"boat {i} along its course within the sheet's distance of the simulation ({lag:0.00} cells behind, {b.Phase})");
             int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, b.Loaded / (double)b.Want));
             Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {b.Loaded} of {b.Want}");
-            Check(Main.Boats.LabelText(i).Contains(b.Good.ToString()) || b.Phase == BoatPhase.Leaving, "boat label names its good: " + Main.Boats.LabelText(i));
+            // Night 6: the floating label is gone; the berth's sign names the good of the boat at it.
+            if (b.Berth >= 0 && b.Phase is BoatPhase.Arriving or BoatPhase.Moored)
+                Check(Main.Boats.Landing.SignText(b.Berth).StartsWith(b.Good.ToString()), $"berth {b.Berth}'s sign names its boat's good: " + Main.Boats.Landing.SignText(b.Berth));
             _boatChecks++;
             if (b.Loaded > 0) _cargoChecks++;
         }

@@ -18,16 +18,22 @@ public sealed class CourseShape
     /// <summary>Half the drawn hull's beam (cells): the prototype puts every boat's centre at PostIn / QuayIn from the
     /// water's edge; the game adds half the beam to the quay's face (piles QuayFace into the water) and to the bank.</summary>
     public bool ByBeam;
-    public double QuayFace = 0.35, Clear = 0.08;
+    public double QuayFace = 0.35, Clear = 0.14;
     /// <summary>The drawn berths a barge's length apart (sheet: about 9 m) about the simulation's two; the posts too.</summary>
     public double BerthSpread, PostFirst, PostGap;
+    /// <summary>The drawbridge's row (-1: none). A boat holding below it while it lifts lies a little further off it
+    /// when it is long (a barge), so its hull never lies on the leaf (BoatFollower.BridgeMargin).</summary>
+    public int DrawRow = -1;
+    /// <summary>Rows a waiting boat must keep clear of (the crossings below the landing).</summary>
+    public int[] ClearRows = Array.Empty<int>();
 
     /// <summary>The numbers of tools/mockup/boat_course.py, unchanged (the port's test).</summary>
     public static CourseShape Prototype() => new();
 
-    /// <summary>The game's: the prototype's speeds and lanes, the up lane by the quay and the posts nearer the middle
-    /// (a moored or waiting barge is 1.3 cells across), drawn berths 4.5 cells apart, posts 2.4 cells apart below them.</summary>
-    public static CourseShape Game() => new() { Pinch = -0.10, PinchQuay = true, ByBeam = true, BerthSpread = 4.5, PostFirst = 7.0, PostGap = 2.4, SLen = 4.0 };
+    /// <summary>The game's: the prototype's speeds and lanes; by the quay and the posts the up lane moves out past the
+    /// middle (a moored or waiting barge is 1.4 cells across; a barge moves out further); drawn berths 4.5 cells apart;
+    /// waiting boats lie bow to stern below the quay, 4.3 cells apart, never on a crossing.</summary>
+    public static CourseShape Game() => new() { Pinch = -0.10, PinchQuay = true, ByBeam = true, BerthSpread = 4.5, PostFirst = 5.6, PostGap = 4.3, SLen = 4.0 };
 }
 
 public sealed class CourseRiver
@@ -61,8 +67,19 @@ public sealed class CourseRiver
         {
             double c = (berthY[0] + berthY[1]) / 2;
             BerthY[0] = c - shape.BerthSpread / 2; BerthY[1] = c + shape.BerthSpread / 2;
-            for (int k = 0; k < WaitY.Length; k++) WaitY[k] = landingRow + shape.PostFirst + k * shape.PostGap;
+            for (int k = 0; k < WaitY.Length; k++) WaitY[k] = PostY(k, 4.25);
         }
+    }
+
+    /// <summary>Where a waiting boat of this length lies (its centre's row): bow to stern below the quay, pushed
+    /// down-river past any crossing it would lie on. The prototype: the simulation's waiting place.</summary>
+    public double PostY(int slot, double len)
+    {
+        if (!Shape.ByBeam) return SimWaitY[slot];
+        double top = LandingRow + Shape.PostFirst + slot * Shape.PostGap;
+        foreach (int r in Shape.ClearRows)
+            if (r + 1.3 > top && r - 0.3 < top + len) top = r + 1.3;
+        return top + len / 2;
     }
 
     public double At(double[] arr, double y)
@@ -81,11 +98,15 @@ public sealed class CourseRiver
     public double PinchAt(double y)
     {
         double a = WaitY[0] - 1.5, b = WaitY[WaitY.Length - 1] + 1.5;
-        if (Shape.PinchQuay) a = BerthY[0] - 1.0;
+        if (Shape.PinchQuay) { a = BerthY[0] - 1.0; b = WaitY[WaitY.Length - 1] + 2.5; }
         return Smoothstep((y - (a - 2.5)) / 2.5) * (1 - Smoothstep((y - b) / 2.5));
     }
 
-    public double Up(double y) => Middle(y) - (Shape.UpOff + (Shape.Pinch - Shape.UpOff) * PinchAt(y));
+    public double Up(double y, double beam = 0.38)
+    {
+        double pinch = Shape.ByBeam ? Shape.Pinch - Math.Max(0, beam - 0.38) * 1.4 : Shape.Pinch;
+        return Middle(y) - (Shape.UpOff + (pinch - Shape.UpOff) * PinchAt(y));
+    }
     public double Down(double y) => Middle(y) + Shape.DownOff;
 
     public double QuayX(int k, double beam) => WestAt(BerthY[k]) + (Shape.ByBeam ? Shape.QuayFace + beam + Shape.Clear : Shape.QuayIn);
@@ -93,7 +114,7 @@ public sealed class CourseRiver
     /// <summary>A post's boat clear of the bank over its whole length (about 2 cells; a barge's 4.25).</summary>
     public double PostX(int slot, double beam, double len)
     {
-        double y = WaitY[slot], m = double.MinValue;
+        double y = PostY(slot, len), m = double.MinValue;
         double half = Shape.ByBeam ? len / 2 : 1.25;
         for (int d = -5; d <= 5; d++) m = Math.Max(m, WestAt(y + d * half / 5));
         return m + (Shape.ByBeam ? beam + Shape.Clear : Shape.PostIn);

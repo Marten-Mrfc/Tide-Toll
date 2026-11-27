@@ -31,6 +31,11 @@ public sealed class BoatFollower
     public int OutAt = -1;
     public double OutS, ArcEndS;
     public bool Done;
+    /// <summary>The furthest along its course the boat may go this step (giving way to a boat turning ahead of it;
+    /// RiverBoats sets it each frame). It brakes for it, at most <see cref="CourseShape.Brake"/>.</summary>
+    public double Cap = double.MaxValue;
+    /// <summary>Whether it gave way in its last step (held back by <see cref="Cap"/>).</summary>
+    public bool Yielding;
 
     public BoatFollower(CourseRiver r)
     {
@@ -53,26 +58,45 @@ public sealed class BoatFollower
         if (berth >= 0)
             LaneIn(R.BerthY[berth], R.QuayX(berth, beam), Math.Max(simY, R.SimBerthY[berth]), R.SimBerthY[berth]);
         else
-            LaneIn(R.WaitY[Math.Max(0, slot)], R.PostX(Math.Max(0, slot), beam, length), Math.Max(simY, R.SimWaitY[Math.Max(0, slot)]), R.SimWaitY[Math.Max(0, slot)]);
+            LaneIn(R.PostY(Math.Max(0, slot), length), R.PostX(Math.Max(0, slot), beam, length), Math.Max(simY, R.SimWaitY[Math.Max(0, slot)]), R.SimWaitY[Math.Max(0, slot)],
+                _k.ByBeam ? _k.SLen * 1.6 : _k.SLen);
         _hold = phase is BoatPhase.Moored or BoatPhase.Waiting;
         if (_hold) _a = P.Count - 1;
         P.Finish();
     }
 
-    private void LaneIn(double yEnd, double xEnd, double yFrom, double simEnd)
+    private void LaneIn(double yEnd, double xEnd, double yFrom, double simEnd, double sLen = -1)
     {
+        if (sLen <= 0) sLen = _k.SLen;
         int i0 = P.Count;
         double sc = Math.Abs(yFrom - yEnd) > 1e-9 ? (yFrom - simEnd) / (yFrom - yEnd) : 1;
         double y = yFrom;
         while (y > yEnd + 1e-9)
         {
-            double f = CourseRiver.Smoothstep((yEnd + _k.SLen - y) / _k.SLen);
-            double up = R.Up(y);
-            P.Add(up + (xEnd - up) * f, y, simEnd + (y - yEnd) * sc);
+            double f = CourseRiver.Smoothstep((yEnd + sLen - y) / sLen);
+            double up = R.Up(y, Beam);
+            P.Add(up + (xEnd - up) * f, y, simEnd + (y - yEnd) * sc - BridgeMargin * WUp(y));
             y -= StepRows;
         }
         P.Add(xEnd, yEnd, simEnd);
         _a = i0; _b = P.Count;
+    }
+
+    /// <summary>The simulation holds a boat 1.5 rows off the drawbridge's row while it lifts; a hull longer than that
+    /// lies this much further off (behind the simulation, never ahead): the course's y stands for a little more of the
+    /// simulation's y about the holds (WUp below the bridge coming up, WDown above it going down).</summary>
+    public double BridgeMargin => _k.DrawRow < 0 ? 0 : Math.Max(0, Length / 2 + 0.25 - 1.5);
+
+    private double WUp(double y)
+    {
+        double d = _k.DrawRow;
+        return d < 0 ? 0 : CourseRiver.Smoothstep((y - (d + 1)) / 2) * (1 - CourseRiver.Smoothstep((y - (d + 5.5)) / 3));
+    }
+
+    private double WDown(double y)
+    {
+        double d = _k.DrawRow;
+        return d < 0 ? 0 : CourseRiver.Smoothstep((y - (d - 6)) / 2.5) * (1 - CourseRiver.Smoothstep((y - (d + 1)) / 3));
     }
 
     /// <summary>The simulation's phase changed: add the next piece.</summary>
@@ -96,9 +120,21 @@ public sealed class BoatFollower
         double y = wy;
         while (y > by + 1e-9)
         {
-            double f = CourseRiver.Smoothstep((wy - y) / (wy - by));
-            double bulge = 0.35 * Math.Sin(Math.PI * f);
-            P.Add(px + (bx - px) * f + bulge, y, ws + (bs - ws) * (wy - y) / (wy - by));
+            double x;
+            if (_k.ByBeam)
+            {
+                // The game's: out from the post into the up lane (clear of a boat at the lower berth), up it, and the S in.
+                double lane = R.Up(y, Beam);
+                double o = CourseRiver.Smoothstep((wy - y) / 2.5), inn = CourseRiver.Smoothstep((by + _k.SLen - y) / _k.SLen);
+                x = px + (lane - px) * o;
+                x += (bx - x) * inn;
+            }
+            else
+            {
+                double f = CourseRiver.Smoothstep((wy - y) / (wy - by));
+                x = px + (bx - px) * f + 0.35 * Math.Sin(Math.PI * f);
+            }
+            P.Add(x, y, ws + (bs - ws) * (wy - y) / (wy - by));
             y -= StepRows;
         }
         P.Add(bx, by, bs);
@@ -112,12 +148,16 @@ public sealed class BoatFollower
         double sx = P.X[last], sy = P.Y[last], ss = P.Sim[last];
         int i0 = last;
         OutAt = last;
+        // A boat longer than half the river (a barge: 4.25 cells in a river 4 wide) cannot swing round in an arc: it
+        // pushes off to the middle and turns about its own middle there, drifting down with the stream.
+        bool pivot = _k.ByBeam && Length > 3.0;
+        double push = pivot ? Math.Max(_k.Push, R.Middle(sy + 0.9) - sx) : _k.Push;
         for (int k = 1; k <= 10; k++)
         {
             double u = CourseRiver.Smoothstep(k / 10.0);
-            P.Add(sx + _k.Push * u, sy, ss + 0.4 * k / 10, -Math.PI / 2, _k.VArc);
+            P.Add(sx + push * u, sy, ss + 0.4 * k / 10, -Math.PI / 2, _k.VArc);
         }
-        double x0 = sx + _k.Push, xe = R.Down(sy + 1.2);
+        double x0 = sx + push, xe = pivot ? x0 : R.Down(sy + 1.2);
         double rad = (xe - x0) / 2, cx = x0 + rad, drift = 1.8;
         const int n = 40;
         for (int k = 1; k <= n; k++)
@@ -132,7 +172,7 @@ public sealed class BoatFollower
         for (double y = ye + StepRows; y < R.N + 1.5; y += StepRows)
         {
             double blend = CourseRiver.Smoothstep((y - ye) / 3.0);
-            P.Add(xe + (R.Down(y) - xe) * blend, y, simE + (y - ye));
+            P.Add(xe + (R.Down(y) - xe) * blend, y, simE + (y - ye) + BridgeMargin * WDown(y));
         }
         _a = i0; _b = P.Count;
         P.Finish();
@@ -145,6 +185,8 @@ public sealed class BoatFollower
         if (P.Count == 0 || dt <= 0) return;
         double tgt = gone ? P.End : P.Target(_a, _b, simY);
         if (_hold && !gone) tgt = P.S[_b - 1];
+        Yielding = !gone && Cap < tgt;
+        if (!gone) tgt = Math.Min(tgt, Math.Max(Cap, SAlong + Speed * Speed / (2 * _k.Brake)));
         tgt = Math.Max(tgt, SAlong);
         double e = tgt - SAlong;
         P.Point(SAlong, out _, out _, out _, out double vcap);
