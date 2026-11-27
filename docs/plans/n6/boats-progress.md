@@ -424,3 +424,15 @@ runs" fails (-4.8 %); the drift is inside the bands, so the constant stays 1.05.
     boat cannot be held at the bridge; the watch met 146 frames of a boat held at the leaf but none while another stood
     below it at a post or the gate.
 - Strips: being taken.
+
+### State at 17:45
+- After the strips (frames show a barge waiting at post 0 with its bow under the drawn bridge deck's edge): the passage's
+  stop points are now 0.8 rows off the leaf's footprint (were 0.35) and post 0 starts at DrawRow + 1.85. sim.tests 293
+  passed; traffic: longest wait 13.0 to 28.0 s over the ten runs, no overlap, never two under way, nobody under a
+  lowered leaf; the v3 save plays ten minutes clean. Bands again: means 29.02 / 26.26 / 27.21 / 26.26 (cheapest /
+  payback / random / saver); every band holds; "toll steps back, all runs" is the thinnest at 1.4 % (was 15.9 %).
+- **The simulation's rule holds in sim.tests; the drawing still fails game-boats on one overlap event (above) and the
+  "two held at once" scene.** The simulation's part could be merged by itself (commits 02dac1a, its TownRiverShop view
+  change in 04ff744, and the clearance commit after it).
+- Trying now: drawn barge lanes scaled up by sqrt(1 + slope^2) where the river runs aslant (two rigid barges then stay
+  a beam apart square to the river), less only where it bends.
