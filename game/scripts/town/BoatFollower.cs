@@ -42,7 +42,7 @@ public sealed class BoatFollower
     public double YieldTime;
     /// <summary>Like <see cref="Cap"/>, for keeping clear of a boat ahead: never given up after MaxYield.</summary>
     public double HardCap = double.MaxValue;
-    private double _stopAt = -1;
+    private double _stopAt = -1, _freeFor;
     public const double MaxYield = 5.0;
 
     public BoatFollower(CourseRiver r)
@@ -230,8 +230,15 @@ public sealed class BoatFollower
             if (_stopAt < 0) _stopAt = SAlong + Speed * Speed / (2 * _k.Brake);
             tgt = Math.Min(tgt, Math.Max(hard ? HardCap : Cap, _stopAt));
             Yielding = true;
+            _freeFor = 0;
         }
-        else _stopAt = -1;
+        else
+        {
+            // The stop point is kept a moment after a hold lifts, so a hold that comes and goes from frame to frame
+            // (more often at a higher frame rate) does not let the boat creep on a little each time.
+            _freeFor += dt;
+            if (_freeFor > 0.4) _stopAt = -1;
+        }
         // Keeping clear of the boat ahead in the same water holds however long it takes.
 
         tgt = Math.Max(tgt, SAlong);

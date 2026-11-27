@@ -144,6 +144,8 @@ The review (`docs/plans/n6/boats-review.md` on the main branch): one boat alone 
   - 120 fps: overlaps (1388 frames), bank (15), drawbridge (49), distances (123); no two barges at once.
 - Simulation tests: 263 passed. Ledger: 506 rows, 0 problems.
 
+- After the results above I made the stop point of a hold stick for 0.4 s after the hold lifts (against creeping when a hold flickers frame to frame) and ran game-boats once more at 120 fps: unchanged (1388 overlap frames). That run was made without the heavy-run lock: another builder held it (created about a minute before), and I did not see it until the run had started. The 120 fps overlap seen first: a rowboat coming to a waiting place whose post is still taken by the drawn boat that waited there (it holds there for a boat leaving its berth); the keep-clear rule does not stop it in time at 120 fps.
+
 ### What is left
 - Give-way that comes out the same at every frame rate (decide holds on the simulation's ticks, not per frame); then game-boats at 30 and 120 fps.
 - Two boats held at the drawbridge at once is not met by the watch.
