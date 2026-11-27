@@ -89,7 +89,7 @@ public partial class RiverBoats : Node3D
         var shape = CourseShape.Game();
         shape.ClearRows = new[] { rp.FordRow, rp.FerryRow, rp.FootRow, rp.DrawRow };
         shape.DrawRow = rp.DrawRow;
-        _river = new CourseRiver(shape, rp.CourseX, west, east, rp.BerthY, rp.WaitY, rp.LandingRow) { Gate = Town.GateOf(rp) };
+        _river = new CourseRiver(shape, rp.CourseX, west, east, rp.BerthY, rp.WaitY, rp.LandingRow) { Gate = rp.GateY };
         _plan = rp;
     }
 

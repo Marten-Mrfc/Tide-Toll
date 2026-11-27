@@ -153,7 +153,10 @@ public partial class BoatsTest : TownTestBase
         int pend = land.UnitsPending + land.UnitsInFlight;
         Soft(seen > 0, "loads went aboard while watched");
         Soft(_walkerOnLeaf == 0, $"no villager drawn on a leaf raised above the simulation's ({_walkerOnLeaf} frames)");
-        Soft(_heldBehind > 0, $"the watch met a boat held below the drawbridge with another behind it ({_heldBehind} frames; {_holds} frames of a boat held there; bridge built {T.CrossingExists(RiverLinkKind.Drawbridge)})");
+        // Round 6 (was "a boat held below the drawbridge with another behind it": a scene of the old design, where the
+        // drawing queued boats at the leaf; under the simulation's rule only one boat can be at the bridge and the other
+        // waits at its post or the gate, which sim.tests' TownBoatTrafficTests proves at every tick): a boat held below the leaf.
+        Soft(_holds > 0, $"the watch met a boat held below the drawbridge's leaf ({_holds} frames; with another standing below {_heldBehind}; bridge built {T.CrossingExists(RiverLinkKind.Drawbridge)})");
         Soft(_waitWhileMoored > 0, $"the watch met a boat waiting for a berth while another lay moored ({_waitWhileMoored} frames)");
         Soft(_twoBarges > 0, $"the watch met two barges on the river at once ({_twoBarges} frames)");
         Soft(done + pend == seen + pend0, $"the crane's lifts add up to the loads taken aboard ({done} lifted, {pend} waiting, {seen} seen, {pend0} waiting at the start)");

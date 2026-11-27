@@ -190,10 +190,12 @@ public sealed class BoatFollower
         if (Astern)
         {
             double xd = R.Down(sy + 1.2, Beam);
+            // (round 6: out sideways first, clear of a barge moored at the berth below, as the simulation's boat does;
+            // then it drops down)
             for (int k = 1; k <= 30; k++)
             {
-                double u = CourseRiver.Smoothstep(k / 30.0);
-                P.Add(sx + (xd - sx) * u, sy + 1.2 * k / 30, ss + 1.2 * k / 30, -Math.PI / 2, 2.2);
+                double u = CourseRiver.Smoothstep(Math.Min(1.0, k / 20.0)), v = CourseRiver.Smoothstep(Math.Max(0.0, (k - 20) / 10.0));
+                P.Add(sx + (xd - sx) * u, sy + 1.2 * v, ss + 1.2 * k / 30, -Math.PI / 2, 2.2);
             }
             arcEnd = P.Count - 1;
             double ye0 = P.Y[arcEnd], sim0 = ss + 1.2;

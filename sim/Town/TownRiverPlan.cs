@@ -86,6 +86,8 @@ public sealed class RiverPlan
     public double[] CourseX = Array.Empty<double>();
     public double[] BerthX = new double[2], BerthY = new double[2];
     public double[] WaitY = new double[3];
+    /// <summary>n6 round 6: the landing reach's gate (Town.ComputeGate): a boat waiting for the reach lies with its bow at it.</summary>
+    public double GateY;
     public int LinkOf(RiverLinkKind k) { for (int i = 0; i < Links.Length; i++) if (Links[i].Kind == k) return i; return -1; }
     public RiverPlot PlotOf(RiverPlotKind k) { foreach (var p in Plots) if (p.Kind == k) return p; return Plots[0]; }
 }
@@ -127,8 +129,19 @@ public static class TownRiverPlanner
         double post = PostClear(Math.Max(yL + 6.8, rp.DrawRow + 1.85));
         for (int k = 0; k < 3; k++)
         {
-            rp.WaitY[k] = post;
-            post = PostClear(post + TownRulesRiver.BoatLength[1] + 0.6);
+            // n6 round 6: where a barge passing in the down lane keeps a beam's room (0.1) from one lying at the post,
+            // both rigid (the river aslant brings them together): the first such row within six, else the roomiest.
+            double best = post, bestRoom = double.MinValue;
+            // (a post a boat can need leaves room below it for the gate and a barge waiting there)
+            double lowest = k < TownRulesRiver.MaxBoats - 1 ? n - 2 * TownRulesRiver.BoatLength[1] - 7.5 : n - TownRulesRiver.BoatLength[1] - 2;
+            for (double p = post; p <= Math.Min(post + 6.0, lowest); p = PostClear(p + 0.5))
+            {
+                double room = Town.PostRoom(rp, map, p);
+                if (room >= 0.1 - 1e-9) { best = p; break; }
+                if (room > bestRoom) { bestRoom = room; best = p; }
+            }
+            rp.WaitY[k] = Math.Min(best, n - 1.0 - TownRulesRiver.BoatLength[1]);   // (on the map: the last post, never needed, may lie low)
+            post = PostClear(best + TownRulesRiver.BoatLength[1] + 0.6);
         }
 
         // Plots.
@@ -240,6 +253,7 @@ public static class TownRiverPlanner
             levels[i] = new RiverLevelDef { Number = num, Gift = TownRulesRiver.LevelGift[i], RenownAbove = TownRulesRiver.LevelCurve(i), Plots = pl.ToArray(), Links = ll.ToArray() };
         }
         rp.Levels = levels;
+        rp.GateY = Town.ComputeGate(rp, map);
         return rp;
     }
 

@@ -27,6 +27,8 @@ public class TownBoatTrafficTests
         public double LongestWait, LongestWaitAt;
         public string First = "";
         public bool BridgeWas;
+        public long RigidOverlaps;
+        public string FirstRigid = "";
     }
 
     /// <summary>Two hulls overlap: over the rows both cover (every quarter row), their spans across the river meet (a boat
@@ -40,6 +42,20 @@ public class TownBoatTrafficTests
             if (Math.Abs(t.HullX(a, y) - t.HullX(b, y)) < T.BoatBeam(a) + T.BoatBeam(b) - 1e-6) return true;
             if (y >= hi) return false;
         }
+    }
+
+    /// <summary>Two hulls as drawn: rigid rectangles, each turned to the heading of where it lies over its length (its lane,
+    /// or the near bank), touching (no room between).</summary>
+    internal static bool Rigid(T t, TideToll.Sim.Town.BoatState a, TideToll.Sim.Town.BoatState b)
+    {
+        Dir(t, a, out double aux, out double auy); Dir(t, b, out double bux, out double buy);
+        return T.RigidOverlap(a.X, a.Y, aux, auy, T.BoatLen(a) / 2, T.BoatBeam(a), b.X, b.Y, bux, buy, T.BoatLen(b) / 2, T.BoatBeam(b), 0);
+    }
+
+    private static void Dir(T t, TideToll.Sim.Town.BoatState b, out double ux, out double uy)
+    {
+        double h = T.BoatLen(b) / 2, dx = t.HullX(b, b.Y + h) - t.HullX(b, b.Y - h), l = Math.Sqrt(dx * dx + 4 * h * h);
+        ux = dx / l; uy = 2 * h / l;
     }
 
     /// <summary>Checks one tick of town t (in the second age), adding to s; wait[i] is boat i's standing time.</summary>
@@ -65,7 +81,13 @@ public class TownBoatTrafficTests
             for (int j = i + 1; j < bs.Length; j++)
             {
                 var o = bs[j];
-                if (o.Phase == BoatPhase.Gone || o.Id < 0 || !Overlap(t, b, o)) continue;
+                if (o.Phase == BoatPhase.Gone || o.Id < 0) continue;
+                if (Rigid(t, b, o))
+                {
+                    s.RigidOverlaps++;
+                    if (s.FirstRigid.Length == 0) s.FirstRigid = $"t {t.Time:0.0}: boats {i} ({b.Kind} {b.Phase} {b.X:0.00},{b.Y:0.00}) and {j} ({o.Kind} {o.Phase} {o.X:0.00},{o.Y:0.00}), gate {t.ReachGate:0.00}";
+                }
+                if (!Overlap(t, b, o)) continue;
                 s.Overlaps++;
                 if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: boats {i} ({b.Phase} {b.X:0.00},{b.Y:0.00}) and {j} ({o.Phase} {o.X:0.00},{o.Y:0.00})";
             }
@@ -107,7 +129,7 @@ public class TownBoatTrafficTests
     public void BoatsTakeTurnsAndNeverOverlap(int seed, BotKind kind)
     {
         var s = Play(seed, kind);
-        _out.WriteLine($"seed {seed} {kind}: {s.BoatTicks} boat-ticks, longest wait {s.LongestWait:0.0} s at {s.LongestWaitAt:0}, overlaps {s.Overlaps}, two under way {s.TwoUnderWay}, under the leaf {s.UnderLeaf}, walker with hull {s.WalkerWithHull}");
+        _out.WriteLine($"seed {seed} {kind}: {s.BoatTicks} boat-ticks, longest wait {s.LongestWait:0.0} s at {s.LongestWaitAt:0}, overlaps {s.Overlaps}, two under way {s.TwoUnderWay}, under the leaf {s.UnderLeaf}, walker with hull {s.WalkerWithHull}, rigid {s.RigidOverlaps} {s.FirstRigid}");
         Assert.True(s.BoatTicks > 1000, "boats came");
         Assert.True(s.TwoUnderWay == 0, $"never two boats under way in the reach ({s.TwoUnderWay}): {s.First}");
         Assert.True(s.Overlaps == 0, $"no two hulls overlap ({s.Overlaps}): {s.First}");
@@ -142,6 +164,17 @@ public class TownBoatTrafficTests
         return d?.FullName ?? ".";
     }
 
+    /// <summary>n6 round 6: the hulls as drawn (rigid, turned to their lanes or the bank) never touch either, over the same
+    /// runs: the gate and the posts lie where two rigid barges pass a beam's room apart.</summary>
+    [Theory]
+    [MemberData(nameof(Runs))]
+    public void RigidHullsNeverTouch(int seed, BotKind kind)
+    {
+        var s = Play(seed, kind);
+        _out.WriteLine($"seed {seed} {kind}: rigid {s.RigidOverlaps} {s.FirstRigid}");
+        Assert.True(s.RigidOverlaps == 0, $"no two rigid hulls (as drawn) touch ({s.RigidOverlaps} ticks): {s.FirstRigid}");
+    }
+
     [Fact]
     public void TheWaitingPlacesLieBelowTheDrawbridgeAndApart()
     {
@@ -150,10 +183,10 @@ public class TownBoatTrafficTests
             var t = new T(seed);
             var rp = TownRiverPlanner.Build(t.Plan);
             Assert.True(rp.WaitY[0] >= rp.DrawRow + 1.8, $"seed {seed}: post 0 at {rp.WaitY[0]} below the drawbridge ({rp.DrawRow})");
-            for (int k = 1; k < rp.WaitY.Length; k++)
+            for (int k = 1; k < Math.Min(rp.WaitY.Length, TownRulesRiver.MaxBoats - 1); k++)
                 Assert.True(rp.WaitY[k] >= rp.WaitY[k - 1] + TownRulesRiver.BoatLength[1] + 0.6 - 1e-9, $"seed {seed}: post {k} a barge's length below the one above");
             Assert.True(rp.BerthY[1] - rp.BerthY[0] >= TownRulesRiver.BoatLength[1], $"seed {seed}: berths a barge's length apart");
-            Assert.True(T.GateOf(rp) < t.Plan.Map.Size, $"seed {seed}: the reach's gate lies on the map ({T.GateOf(rp)} of {t.Plan.Map.Size})");
+            Assert.True(rp.GateY < t.Plan.Map.Size, $"seed {seed}: the reach's gate lies on the map ({rp.GateY} of {t.Plan.Map.Size})");
         }
     }
 }

@@ -29,10 +29,7 @@ public sealed partial class Town
     /// <summary>The landing reach's rows: from three rows above the upper berth's boat to the gate below the lowest
     /// post's barge (a boat waiting for the reach lies with its bow at the gate).</summary>
     public double ReachTop => RiverPlan!.BerthY[0] - TownRulesRiver.BoatLength[1] / 2 - 3.0;
-    public double ReachGate => GateOf(RiverPlan!);
-    /// <summary>The gate: three rows below the barge at the lowest post a boat can need (MaxBoats boats, one berth at
-    /// least: MaxBoats - 1 posts).</summary>
-    public static double GateOf(RiverPlan rp) => rp.WaitY[Math.Clamp(TownRulesRiver.MaxBoats - 2, 0, rp.WaitY.Length - 1)] + TownRulesRiver.BoatLength[1] + 3.0;
+    public double ReachGate => RiverPlan!.GateY;
     /// <summary>A boat going out gives the reach back once its bow end (up-river) is this far below: clear of a barge
     /// waiting at the gate.</summary>
     private double ReachRelease => ReachGate + TownRulesRiver.BoatLength[1] + 0.3;
@@ -42,13 +39,106 @@ public sealed partial class Town
 
     /// <summary>The lane's X at row y for a hull of this half beam: up (the near side) or down (the far side), kept off
     /// the banks where the river is narrow.</summary>
-    internal double LaneX(double y, bool down, double beam)
+    internal double LaneX(double y, bool down, double beam) => LaneAt(RiverPlan!, Plan.Map, y, down, beam);
+
+    internal static double LaneAt(RiverPlan rp, MapData map, double y, bool down, double beam)
     {
-        var rp = RiverPlan!;
-        int n = Plan.Map.Size, row = Math.Clamp((int)Math.Floor(y), 0, n - 1);
+        int n = map.Size, row = Math.Clamp((int)Math.Floor(y), 0, n - 1);
         double cx = rp.CourseX[row];
-        return down ? Math.Min(cx + TownRulesRiver.LaneDown, WaterEast(row) - beam - 0.05)
-                    : Math.Max(cx - TownRulesRiver.LaneUp, WaterWest(row) + beam + 0.05);
+        return down ? Math.Min(cx + TownRulesRiver.LaneDown, EastOf(map, row) - beam - 0.05)
+                    : Math.Max(cx - TownRulesRiver.LaneUp, WestOf(map, row) + beam + 0.05);
+    }
+
+    internal static int WestOf(MapData map, int y)
+    {
+        int n = map.Size;
+        for (int x = 0; x < n; x++) if (map.Water[y * n + x] != 0) return x;
+        return n / 2;
+    }
+
+    internal static int EastOf(MapData map, int y)
+    {
+        int n = map.Size;
+        for (int x = n - 1; x >= 0; x--) if (map.Water[y * n + x] != 0) return x + 1;
+        return n / 2 + 1;
+    }
+
+    /// <summary>Two rigid hulls (rectangles: middle, unit direction along the length, half length, half beam, each grown
+    /// by margin) overlap: separating axes.</summary>
+    public static bool RigidOverlap(double ax, double ay, double aux, double auy, double ah, double aw,
+                                    double bx, double by, double bux, double buy, double bh, double bw, double margin)
+    {
+        ah += margin; aw += margin; bh += margin; bw += margin;
+        double dx = bx - ax, dy = by - ay;
+        for (int k = 0; k < 4; k++)
+        {
+            double nx, ny;
+            switch (k) { case 0: nx = aux; ny = auy; break; case 1: nx = -auy; ny = aux; break; case 2: nx = bux; ny = buy; break; default: nx = -buy; ny = bux; break; }
+            double ra = ah * Math.Abs(aux * nx + auy * ny) + aw * Math.Abs(-auy * nx + aux * ny);
+            double rb = bh * Math.Abs(bux * nx + buy * ny) + bw * Math.Abs(-buy * nx + bux * ny);
+            if (Math.Abs(dx * nx + dy * ny) >= ra + rb) return false;
+        }
+        return true;
+    }
+
+    /// <summary>A rigid hull lying in a lane at row y: its middle on the lane, turned to the lane's heading over its length.</summary>
+    private static void LaneHull(RiverPlan rp, MapData map, double y, bool down, double len, double beam, out double x, out double ux, out double uy)
+    {
+        x = LaneAt(rp, map, y, down, beam);
+        double dx = LaneAt(rp, map, y + len / 2, down, beam) - LaneAt(rp, map, y - len / 2, down, beam);
+        double l = Math.Sqrt(dx * dx + len * len);
+        ux = dx / l; uy = len / l;
+    }
+
+    /// <summary>n6 round 6: the room (each side, at most 0.1) a barge lying along the near bank with its bow at row top
+    /// keeps from a barge passing it in the down lane, both rigid, at the worst row they share.</summary>
+    internal static double PostRoom(RiverPlan rp, MapData map, double top)
+    {
+        double len = TownRulesRiver.BoatLength[1], beam = TownRulesRiver.BoatHalfBeam[1];
+        int n = map.Size;
+        double py = top + len / 2;
+        int mid = Math.Clamp((int)Math.Floor(py), 0, n - 1);
+        double px = WestOf(map, mid) + beam + 0.05;
+        double bdx = WestOf(map, Math.Clamp((int)Math.Floor(py + len / 2), 0, n - 1)) - WestOf(map, Math.Clamp((int)Math.Floor(py - len / 2), 0, n - 1));
+        double bl = Math.Sqrt(bdx * bdx + len * len), pux = bdx / bl, puy = len / bl;
+        double room = 0.1;
+        for (double ly = py - len - 0.5; ly <= py + len + 0.5; ly += 0.25)
+        {
+            LaneHull(rp, map, ly, true, len, beam, out double lx, out double lux, out double luy);
+            double m = 0.1;
+            while (m > -1.0 && RigidOverlap(px, py, pux, puy, len / 2, beam, lx, ly, lux, luy, len / 2, beam, m)) m -= 0.05;
+            room = Math.Min(room, m);
+        }
+        return room;
+    }
+
+    /// <summary>n6 round 6: the gate's row. From three rows under the barge at the lowest post a boat can need, the first
+    /// row (within ten) where a barge waiting there in the up lane and a barge going out in the down lane, both rigid and
+    /// turned to their lanes, pass a beam's room apart (0.1 each side, the drawing's check) at every row they share; if
+    /// none does, the row in the window where they come nearest to it.</summary>
+    public static double ComputeGate(RiverPlan rp, MapData map)
+    {
+        double len = TownRulesRiver.BoatLength[1], beam = TownRulesRiver.BoatHalfBeam[1];
+        // (six rows under it: room for the drawn way across to the far side to be a long, easy S above the gate)
+        double first = rp.WaitY[Math.Clamp(TownRulesRiver.MaxBoats - 2, 0, rp.WaitY.Length - 1)] + len + 6.0;
+        double last = Math.Min(first + 10.0, map.Size - len - 1.0);
+        double best = first, bestRoom = double.MinValue;
+        for (double g = first; g <= last + 1e-9; g += 0.5)
+        {
+            double wy = g + len / 2;
+            LaneHull(rp, map, wy, false, len, beam, out double wx, out double wux, out double wuy);
+            double room = 0.1;               // the room each side they keep at the worst row they share (at most 0.1)
+            for (double ly = wy - len - 0.5; ly <= wy + len + 0.5; ly += 0.25)
+            {
+                LaneHull(rp, map, ly, true, len, beam, out double lx, out double lux, out double luy);
+                double m = 0.1;
+                while (m > -1.0 && RigidOverlap(wx, wy, wux, wuy, len / 2, beam, lx, ly, lux, luy, len / 2, beam, m)) m -= 0.05;
+                room = Math.Min(room, m);
+            }
+            if (room >= 0.1 - 1e-9) return g;
+            if (room > bestRoom) { bestRoom = room; best = g; }
+        }
+        return best;
     }
 
     /// <summary>Where across the river boat b's hull lies at row y: a boat in a lane bends with it (its lane at that row);
@@ -63,12 +153,7 @@ public sealed partial class Town
         return b.X + WaterWest(Math.Clamp((int)Math.Floor(y), 0, n - 1)) - WaterWest(Math.Clamp((int)Math.Floor(b.Y), 0, n - 1));
     }
 
-    private int WaterEast(int y)
-    {
-        var map = Plan.Map; int n = map.Size;
-        for (int x = n - 1; x >= 0; x--) if (map.Water[y * n + x] != 0) return x + 1;
-        return n / 2 + 1;
-    }
+
 
     /// <summary>Where boat b lies at its place (berth, or post with its bow at the post's row).</summary>
     private void Spot(BoatState b, out double x, out double y)
@@ -79,12 +164,7 @@ public sealed partial class Town
         x = WaterWest(Math.Clamp((int)Math.Floor(y), 0, Plan.Map.Size - 1)) + BoatBeam(b) + 0.05;
     }
 
-    private int WaterWest(int y)
-    {
-        var map = Plan.Map; int n = map.Size;
-        for (int x = 0; x < n; x++) if (map.Water[y * n + x] != 0) return x;
-        return n / 2;
-    }
+    private int WaterWest(int y) => WestOf(Plan.Map, y);
 
     private bool InReach(BoatState b) => b.Y - BoatLen(b) / 2 < ReachGate - 1e-9 && b.Y + BoatLen(b) / 2 > ReachTop;
 

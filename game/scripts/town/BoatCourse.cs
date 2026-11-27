@@ -117,8 +117,9 @@ public sealed class CourseRiver
     public double PinchAt(double y)
     {
         double a = WaitY[0] - 1.5, b = WaitY[WaitY.Length - 1] + 1.5;
-        if (Shape.PinchQuay) { a = BerthY[0] - 1.0; b = Gate > 0 ? Gate - 3.0 : WaitY[WaitY.Length - 1] + 2.5; }
-        return Smoothstep((y - (a - 2.5)) / 2.5) * (1 - Smoothstep((y - b) / 2.5));
+        if (Shape.PinchQuay) { a = BerthY[0] - 1.0; b = Gate > 0 ? Gate - 6.0 : WaitY[WaitY.Length - 1] + 2.5; }
+        double down = Shape.PinchQuay && Gate > 0 ? 5.0 : 2.5;    // (round 6: a long, easy S across above the gate)
+        return Smoothstep((y - (a - 2.5)) / 2.5) * (1 - Smoothstep((y - b) / down));
     }
 
     public double Up(double y, double beam = 0.38)
