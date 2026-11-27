@@ -73,7 +73,7 @@ public sealed class BoatFollower
             LaneIn(R.BerthY[berth], R.QuayX(berth, beam), Math.Max(simY, R.SimBerthY[berth]), R.SimBerthY[berth]);
         else
             LaneIn(R.PostY(Math.Max(0, slot), length), R.PostX(Math.Max(0, slot), beam, length), Math.Max(simY, SimPost(Math.Max(0, slot), length)), SimPost(Math.Max(0, slot), length),
-                _k.ByBeam ? _k.SLen * (length > 3 ? 2.4 : 1.6) : _k.SLen);
+                _k.ByBeam ? PostS(Math.Max(0, slot), length) : _k.SLen);
         _hold = phase is BoatPhase.Moored or BoatPhase.Waiting;
         if (_hold) _a = P.Count - 1;
         P.Finish();
@@ -107,6 +107,14 @@ public sealed class BoatFollower
 
     /// <summary>The simulation's row of a boat lying at waiting place slot: the game's (round 5) its middle, a half length
     /// below the post; the prototype's the waiting row itself.</summary>
+    /// <summary>The S in to a post: long for a barge, but begun above the reach's gate (a boat waiting there lies straight).</summary>
+    private double PostS(int slot, double len)
+    {
+        double sl = _k.SLen * (len > 3 ? 2.4 : 1.6);
+        if (R.Gate > 0) sl = Math.Max(2.0, Math.Min(sl, R.Gate + len / 2 - 0.3 - R.PostY(slot, len)));
+        return sl;
+    }
+
     private double SimPost(int slot, double len) => _k.ByBeam ? R.SimWaitY[slot] + len / 2 : R.SimWaitY[slot];
 
     private double WUp(double y)

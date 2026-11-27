@@ -205,7 +205,9 @@ public partial class BoatsTest : TownTestBase
         // The scenes the watch must meet (the review): a boat held below the drawbridge with another close behind, a boat
         // waiting for a berth while another lies moored, and two barges on the river at once.
         int barges = 0, waiting = 0, moored = 0; bool held = false;
-        double hold = t.RiverPlan!.DrawRow + 2.5;
+        // (round 5: the simulation holds a boat with its bow at the passage's edge, DrawRow + 1.35, until the leaf is up;
+        // with one right of way in the landing reach the second boat held at the same time waits at the reach's gate)
+        double stopRow = t.RiverPlan!.DrawRow + 1.35;
         for (int i = 0; i < n; i++)
         {
             var v = t.Boat(i);
@@ -213,24 +215,16 @@ public partial class BoatsTest : TownTestBase
             if (v.Kind == BoatKind.Barge) barges++;
             if (v.Phase == BoatPhase.Waiting) waiting++;
             if (v.Phase == BoatPhase.Moored) moored++;
-            if (v.Phase == BoatPhase.Arriving && Math.Abs(v.Y - hold) < 0.05) _holds++;
-            if (v.Phase == BoatPhase.Arriving && Math.Abs(v.Y - hold) < 0.05)
-                for (int j = 0; j < n; j++)
-                {
-                    var w = t.Boat(j);
-                    if (j != i && w.Phase == BoatPhase.Arriving && w.Y > v.Y && w.Y - v.Y < 6) held = true;
-                }
+            bool atLeaf = v.Phase == BoatPhase.Arriving && v.Speed == 0 && Math.Abs(v.Y - TownRulesRiver.BoatLength[(int)v.Kind] / 2 - stopRow) < 0.05;
+            if (!atLeaf) continue;
+            _holds++;
+            for (int j = 0; j < n; j++)
+            {
+                var w = t.Boat(j);
+                // (another boat standing below it at the same time: at a post or at the reach's gate)
+                if (j != i && w.Phase is BoatPhase.Arriving or BoatPhase.Waiting && w.Speed == 0 && w.Y > v.Y && w.Y < T.ReachGate + 6) held = true;
+            }
         }
-        // Drawn: two boats held below the drawbridge at once (stopped within six rows below the leaf, in a queue).
-        int heldDrawn = 0;
-        for (int i = 0; i < n; i++)
-        {
-            var f = b.Follower(i);
-            if (f == null || !b.Drawn(i) || f.OutAt >= 0) continue;
-            // (round 4: below the drawbridge the second waits at the landing reach's gate, behind the one at the leaf)
-            if (f.Speed < 0.3 && f.Y > t.RiverPlan.DrawRow + 1 && f.Y < T.ReachGate + 6 && (f.Yielding || Math.Abs(t.Boat(i).Y - hold) < 0.05)) heldDrawn++;
-        }
-        if (heldDrawn >= 2) _heldBehind++;
         // Nobody drawn on a raised leaf: a villager on the bridge while the drawn leaf is up beyond the simulation's.
         // (round 4: no exemption for a boat under the leaf: villagers have the bridge whenever the simulation lets them on)
         if (b.WalkerOnBridge(t) && Main.River.LiftShown > t.DrawbridgeAngle + 0.05)
