@@ -319,3 +319,108 @@ and count the villager stepping onto the raised end as accepted (no).
 None outside the boats' own files (`RiverBoats*.cs`, `BoatFollower.cs`, `BoatCourse.cs`, `BoatsTest.cs`,
 `RiverTest.cs`'s boat guard, this file). `claude/prototype-1` was not merged in this round (it merges without conflict:
 checked with `git merge-tree`).
+
+## Round 5 (16:20 to 18:30): the traffic rule moved into the simulation
+
+The lead lifted "the simulation stays as it is": **the simulation is the only place where a boat waits; the drawing
+decides nothing and shows the simulation's boat, smoothed.** `claude/prototype-1` merged first (5be8f37; `tools/check.sh`
+conflicted where game-people was added beside game-boats: both steps and both names kept).
+
+### The rule as it stands in the simulation (`sim/Town/TownRiverBoats.cs`, called from `StepRiver`)
+- **A boat is a hull**: `TownRulesRiver.BoatLength` {2.1, 4.25} rows, `BoatHalfBeam` {0.38, 0.72} each side of X, the
+  drawn sizes. It moves along the river (Y) only in its lane, with way on it (`BoatState.Speed`, gathered at 2.5 and lost
+  at 4 cells/s^2 up to `BoatSpeed`, so it eases to every stop: item 4, chosen), and sideways (X, 1 cell/s) only standing,
+  between its lane and its berth or post. Lanes: 0.85 below / 0.95 above the river's middle row, kept 0.05 off the banks
+  where the river is narrow; in the landing reach the way up keeps to the far side.
+- **The places** (`TownRiverPlan`): berths 4.5 rows apart about the old quay's middle (yL - 1.25, yL + 3.25: two barges
+  bow to stern); `WaitY` are the mooring posts, below the drawbridge's row (built or not), the first at DrawRow + 1.4,
+  each a barge's length and 0.6 below the one above, pushed past any crossing row. `WaitY[k]` is the post's row; a
+  waiting boat lies with its bow at it.
+- **The landing reach** (`ReachTop` = 3 rows above the upper berth's barge, to `ReachGate` = 3 rows below the barge at the
+  lowest post a boat can need: MaxBoats - 1 posts): one right of way, `RiverState.ReachHolder`. At most one boat is under
+  way in it; the others lie at a berth or post, or wait with the bow at the gate. A boat takes it when it wants to move in
+  the reach (in from the gate, out from its berth or post, from a post to a berth) and the place it goes to is clear of
+  any other hull; it gives it back when it lies at its place, or when it is out below the gate by a barge's length (clear
+  of a barge waiting there). Order: going out before coming in, then the lower boat number. By index; no allocation.
+- **The drawbridge** (inside the reach, so only the holder comes to it): a boat stops with its leading end at the
+  passage's edge (0.35 rows off the leaf's footprint) until the leaf is fully up; `BoatNearDraw` (the leaf's "wanted up",
+  and what keeps villagers off, `CanEnter`) is true while a hull is in the passage or a boat's leading end is within three
+  rows of it with its way through it. So the leaf stays up until the boat is through, and villagers wait exactly as for any
+  boat. A drawbridge opened (bought) over a hull is built standing up.
+- **Outside the reach**: a boat keeps a boat length and 0.6 behind the nearest boat moving the same way; a new boat comes
+  in at the map's edge only when no hull lies there.
+- **A town saved before** (version stays 3; the new fields default): a boat lying where its place no longer is (the old
+  waiting places lay two rows apart, hull on hull) is put at its new place on the first tick after loading; boats under
+  way go on under the rule.
+
+### Tests (sim.tests, tick by tick, no frame rate)
+- Added `TownBoatTrafficTests`:
+  - `BoatsTakeTurnsAndNeverOverlap` on seeds 1 to 5 x {Payback, Cheapest}, a whole second age each: never two boats
+    under way in the reach; no two hulls overlap (over every quarter row both cover; a hull in a lane bends with it, one
+    off its lane along the near bank: `Town.HullX`); no hull under the leaf unless it is fully up (from the tick after the
+    bridge exists); no villager on the span (`OnDraw`) while a hull is under the leaf; the longest a boat stands waiting
+    for its right of way at most 45 s. Measured: 12.7 to 27.8 s (seed 1 payback 27.8 s). Bounded by the reach, not the
+    tide: a boat waits for at most the holder and one more boat before it in the order, each through in about 10 to 15 s
+    (the reach is about 30 to 40 rows at 3 cells a second, two sideways moves of about 2 s, a lift of the leaf of at most
+    `LiftTime`).
+  - `ATownSavedBeforePlaysOnWithoutOverlaps`: the kept v3 save (seed 3, six minutes into the river) loads and plays ten
+    minutes with the bot: no overlap, never two under way, nobody under a lowered leaf; boats still come (8).
+  - `TheWaitingPlacesLieBelowTheDrawbridgeAndApart` (seeds 1 to 10).
+- Replaced: `TownRiverPlanTests.ThePlanIsValidOnSeeds1To100`: old "drawbridge south of the waiting places"; new
+  "waiting places south of the drawbridge's passage, a barge's length apart, and the reach's gate on the map". Why: the
+  waiting places are now the posts below the bridge (the brief).
+- Nothing else pinned the old boats: all 293 simulation tests pass.
+
+### Bands (`bands`, 80 runs), before (merged main, old boats) and after (the rule in the simulation)
+
+| Mean seal, minutes after the ring | before | after |
+| --- | --- | --- |
+| Cheapest | 27.64 | 28.99 |
+| Payback | 25.07 | 26.05 |
+| Random | 26.88 | 27.35 |
+| Saver | 25.95 | 26.40 |
+
+Second age's band tests, nearest run and margin (before / after): age 20-35 ceiling seed 9 random 31.35 (10.4 %) /
+seed 9 cheapest 32.81 (6.3 %); floor seed 5 payback 21.00 (5.0 %) / seed 1 payback 22.68 (13.4 %); crossing wait 41.1 %
+/ 36.4 %; drawbridge to seal 36.7 % / 27.6 %; landing share 24.1 % / 14.4 %; nothing affordable 27.5 % / 15.0 %; map gap
+19.0 % / 19.0 %; toll steps back (all runs) 15.9 % / **4.2 %** (the thinnest now: fewer lifts, so fewer tolls); every
+other second-age band unchanged in kind. Every band holds; all band tests pass. Files: `build/n6/bands/before.txt`,
+`after.txt`.
+
+The seal drifts later by 0.5 to 1.4 minutes (boats now take turns, so a berth turns over in some 20 s instead of at
+once and the landing earns a little less). `LevelMinutesScale` was not changed: at 1.0 (`bands --set
+LevelMinutesScale=1.0`, `after-scale1.0.txt`) the means move back only 0.2 to 0.8 minutes and "toll steps back, all
+runs" fails (-4.8 %); the drift is inside the bands, so the constant stays 1.05.
+
+### The drawing (item 8)
+- `RiverBoats.Traffic.cs` is only the leaf as the simulation has it (between its last two ticks) and the test helper
+  `WalkerOnBridge`; the reach, the passage, the holds and the drawn leaf's own lift are gone. The follower reads the
+  simulation's posts (`WaitY`, bow at the post) and its waiting slot (`BoatView.WaitSlot`, new); no guessing of slots;
+  no bridge margin (the simulation holds a hull clear of the leaf itself).
+- game-boats: the "waiting for a right of way" exemption is gone (plain sheet bounds). game-river: the guard's exemption
+  is gone (plain bound).
+- **game-river's boat 24.6 cells behind: found.** `RiverBoats.OnTick` dropped ticks the driver had run without telling
+  (a test's `RunBot`, 3.7 s at a time): when the next frame stepped the town, `OnTick` saw a gap, reset its clock and
+  followed one tick only, so each jump left the drawn boat a whole jump behind (11 cells), and it caught up at 0.4 to 1
+  cell a second. Now the missed ticks are followed first, on the same fixed steps (`FollowMissed`). game-river passes.
+- `BoatCourseTests.GameCourseKeepsTheSheetsBounds(33)`: the far-side lane along the quay of round 4 is gone (with one
+  boat under way in the reach the old pinch suffices for a rowboat; a barge's pinch is 0.95 a cell of beam, was 0.75):
+  passes.
+- Lanes: the drawn way across to the far side of the reach ends 3 rows above the simulation's gate, and the S to a post
+  begins above it, so a boat waiting at the gate lies straight in its lane; a barge's lanes narrow less in bends
+  (`Straight`: 1 - 0.6 slope, at least 0.7; was 1 - 1.1 slope, at least 0.35) and keep the full offsets in straight water.
+
+### State at 17:30
+- sim.tests: **293 passed, 0 failed** (with the new traffic tests).
+- game-river: **RIVER PASS** (... boats=816 cargo=334 ... lift=14/490t ...).
+- game-boats: **FAIL at 60/30/120, the same at every rate** ("boats trace: 8527 places compared, largest difference
+  0.0000 cells, 0 differ"). Sheet distances, bank, leaf and villager checks all pass now. Left:
+  - one overlap event, 31 / 16 / 61 frames (about half a second of game): a barge going out (astern, down lane) passes
+    a barge waiting at the reach's gate (up lane) where the river runs diagonally (about 0.4 cells across a row). The
+    simulation's hulls bend with their lanes and do not meet; the drawn hulls are rigid and lie along the river, and two
+    barge lanes 1.6 cells apart across the map are only 1.5 apart square to a river at that slope (two beams and the
+    check's margins need 1.64). Not fixed.
+  - "a boat held below the drawbridge with another behind it": 0 frames. With one right of way in the reach the second
+    boat cannot be held at the bridge; the watch met 146 frames of a boat held at the leaf but none while another stood
+    below it at a post or the gate.
+- Strips: being taken.
