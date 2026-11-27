@@ -119,8 +119,8 @@ public sealed partial class Town
     public static double ComputeGate(RiverPlan rp, MapData map)
     {
         double len = TownRulesRiver.BoatLength[1], beam = TownRulesRiver.BoatHalfBeam[1];
-        // (six rows under it: room for the drawn way across to the far side to be a long, easy S above the gate)
-        double first = rp.WaitY[Math.Clamp(TownRulesRiver.MaxBoats - 2, 0, rp.WaitY.Length - 1)] + len + 6.0;
+        // (three rows under it)
+        double first = rp.WaitY[Math.Clamp(TownRulesRiver.MaxBoats - 2, 0, rp.WaitY.Length - 1)] + len + 3.0;
         double last = Math.Min(first + 10.0, map.Size - len - 1.0);
         double best = first, bestRoom = double.MinValue;
         for (double g = first; g <= last + 1e-9; g += 0.5)

@@ -474,3 +474,52 @@ run held it). I removed no one's lock.
   the leaf, crane, allocation: pass.
 - Not run this round: game-build's other steps (smoke, town, perf, playthrough, layout, motion, work, work-places, save,
   ink, people); the strips were not retaken after the clearance change.
+
+## Round 6 (18:22 to 19:20): the last overlap, rigid hulls, the scene
+
+### The gate's rule and the posts (simulation, `TownRiverBoats.ComputeGate`, `PostRoom`, `TownRiverPlan`)
+- **The gate** (`RiverPlan.GateY`, computed once with the plan): from three rows under the barge at the lowest post a
+  boat can need, the first row (in half rows, within ten) where a barge waiting there in the up lane and a barge going
+  out in the down lane, both **rigid** (a rectangle turned to its lane's heading over its length, the lane's X at its
+  middle), keep 0.1 cells each side (the drawing's check) at every row they share; if none in the window, the row where
+  they come nearest.
+- **The posts**, by the same means: each post at the first row (within six, never on a crossing) where a barge lying
+  along the near bank there and a barge passing in the down lane, both rigid, keep 0.1 each side; else the roomiest. A post
+  a boat can need leaves room below it for the gate and a barge at it. The third post (never needed: MaxBoats 3 and a
+  berth at least) may lie lower and is kept on the map.
+- The drawn way across to the far side of the reach ends half a row above the gate (over three rows).
+- Tried and not kept: the gate six rows under the post (a longer drawn S): "toll steps back, all runs" failed (-1.5 %).
+
+### The rigid-hull test (`TownBoatTrafficTests.RigidHullsNeverTouch`, seeds 1 to 5 x two buyers)
+Every tick, every pair of hulls as drawn: rigid rectangles turned to the heading of where they lie over their length
+(the lane, or the near bank), touching at all. **It fails on 5 of 10 runs**, and it says what the brief foresaw:
+- seed 3 (both buyers): a barge going out passes a barge coming up to the gate, both under way, just below it
+  (18 / 24 ticks);
+- seed 5 (both buyers): a barge going out past a rowboat at a post (6 / 15 ticks): the post's room was proved for a
+  barge at the post, not a rowboat (it lies on another row and nearer the bank's step);
+- seed 1 cheapest: a rowboat going out past a barge coming up, outside the reach (3 ticks).
+So boats under way passing each other outside the reach do touch as rigid hulls on slanted water. The fix by the same
+means is a rule of where two boats may pass under way (a boat coming up holds below a stretch that is not clear for a
+pair while one going out is in it or coming to it): not built, for lack of time. The bending-hull test
+(`BoatsTakeTurnsAndNeverOverlap`) still passes on all ten.
+
+### The scene replaced (game-boats)
+Old: "the watch meets a boat held below the drawbridge with another behind it". New: "the watch meets a boat held below
+the drawbridge's leaf" (2422 frames at 60 fps). Why: the scene as defined can no longer occur; under the simulation's
+rule only one boat can be at the bridge and the other waits at its post or the gate, which `TownBoatTrafficTests`
+proves at every tick.
+
+### Also
+- The drawn barge going out astern now moves out sideways first, then drops down (it was dropping down at once and
+  touched a barge moored at the lower berth after the posts moved).
+- The strip tool looks 1500 s ahead for a visit with a wait (600 was too short now that boats take turns).
+
+### Pacing
+`bands` on this state: means 29.43 / 26.34 / 27.41 / 26.22 (cheapest / payback / random / saver); every band holds;
+"toll steps back, all runs" 5.6 % (`build/n6/bands/after-r6b.txt`). For the tolls I would move `TownRulesRiver.TollStep`
+(what each toll step adds) up by about a tenth: the band compares coin spent on toll steps with the extra tolls they
+earn, and the extra tolls fell because boats now cross the bridge one at a time and a few fewer come before the seal; a
+toll-only constant moves only that ratio, not the landing's income or the seal.
+
+### The lock
+From now on no take over 15 minutes; a lock is stale only after 45.

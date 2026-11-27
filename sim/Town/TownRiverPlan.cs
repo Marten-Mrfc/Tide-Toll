@@ -133,7 +133,7 @@ public static class TownRiverPlanner
             // both rigid (the river aslant brings them together): the first such row within six, else the roomiest.
             double best = post, bestRoom = double.MinValue;
             // (a post a boat can need leaves room below it for the gate and a barge waiting there)
-            double lowest = k < TownRulesRiver.MaxBoats - 1 ? n - 2 * TownRulesRiver.BoatLength[1] - 7.5 : n - TownRulesRiver.BoatLength[1] - 2;
+            double lowest = k < TownRulesRiver.MaxBoats - 1 ? n - 2 * TownRulesRiver.BoatLength[1] - 4.5 : n - TownRulesRiver.BoatLength[1] - 2;
             for (double p = post; p <= Math.Min(post + 6.0, lowest); p = PostClear(p + 0.5))
             {
                 double room = Town.PostRoom(rp, map, p);

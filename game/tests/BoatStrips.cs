@@ -86,7 +86,7 @@ public partial class BoatStrips : TownTestBase
         var phase = new BoatPhase[n];
         for (int i = 0; i < n; i++) { phase[i] = c.Boat(i).Phase; v[i] = new Visit { Slot = -1 }; }
         double t0 = c.Time;
-        for (int k = 0; k < 600 * TownRules.TickHz; k++)
+        for (int k = 0; k < 1500 * TownRules.TickHz; k++)   // (round 6: boats take turns; a visit with a wait is longer)
         {
             c.Step();
             double now = c.Time;
