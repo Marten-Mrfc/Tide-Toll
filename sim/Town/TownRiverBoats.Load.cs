@@ -24,8 +24,9 @@ public sealed partial class Town
         var bs = R!.Boats;
         int h = R.ReachHolder;
         if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsStretch(bs[h]))) h = R.ReachHolder = -1;
-        bool inActive = false;
-        for (int i = 0; i < bs.Length; i++) if (bs[i].Phase != BoatPhase.Gone && InComing(bs[i])) inActive = true;
+        // (the lowest boat coming in: a boat going out above it would meet it)
+        double inLow = double.MinValue;
+        for (int i = 0; i < bs.Length; i++) if (bs[i].Phase != BoatPhase.Gone && InComing(bs[i])) inLow = Math.Max(inLow, bs[i].Y);
         bool postUsed = false, quayUsed = false;
         for (int i = 0; i < bs.Length; i++)
         {
@@ -35,7 +36,7 @@ public sealed partial class Town
             {
                 // (slots: post 0, and the second berth's place while it is one; an old save's other slots take what is free)
                 int slot = !postUsed ? 0 : !quayUsed && SecondWaitAtQuay ? 1 : -1;
-                if (b.WaitSlot == 1 && SecondWaitAtQuay && !quayUsed) slot = 1;
+                if (b.WaitSlot == 1 && !RiverPlan!.Stack && !quayUsed) slot = 1;   // (it stays at the second berth's place)
                 if (slot < 0) { b.Phase = BoatPhase.Gone; b.Berth = b.WaitSlot = -1; b.Speed = 0; continue; }
                 if (slot == 0) postUsed = true; else quayUsed = true;
                 b.WaitSlot = slot;
@@ -45,8 +46,8 @@ public sealed partial class Town
                 PlaceXY(b, PlaceOf(b) < 0 ? PlacePost0 : PlaceOf(b), out double sx, out double sy);
                 if (Math.Abs(b.X - sx) > 1e-9 || Math.Abs(b.Y - sy) > 1e-9) { b.X = b.PrevX = sx; b.Y = b.PrevY = sy; b.Speed = 0; }
             }
-            else if (b.Phase == BoatPhase.Leaving && Math.Abs(b.X - LineX(b, b.Y)) < 1e-6 && (InStretch(b) || inActive))
-                { b.Phase = BoatPhase.Gone; b.Berth = -1; b.Speed = 0; }   // (going out in the stretch without it, or meeting one coming in)
+            else if (b.Phase == BoatPhase.Leaving && Math.Abs(b.X - LineX(b, b.Y)) < 1e-6 && (InStretch(b) && i != h || inLow > b.Y))
+                { b.Phase = BoatPhase.Gone; b.Berth = -1; b.Speed = 0; }   // (going out in the stretch without holding it, or with one coming in below it)
             else if (b.Phase == BoatPhase.Arriving && !AtPlace(b) && Math.Abs(b.X - LineX(b, b.Y)) > 1e-9)
             {
                 // (in the stream under an earlier rule, or standing at its post to move on: on the line, or at the post)

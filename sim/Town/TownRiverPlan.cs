@@ -93,6 +93,8 @@ public sealed class RiverPlan
     /// lower berth passable).</summary>
     public byte[] Pool = Array.Empty<byte>();
     public int PoolQuay, PoolPost;
+    /// <summary>n6 round 9: the landing stretch's lower end (Town.StretchBottom): a boat coming in waits with its bow here.</summary>
+    public double StretchEnd;
     public bool Stack;
     /// <summary>n6 round 9: the mover's line per kind (Town.LineAt), and the last row of the stretch where it hugs the far bank.</summary>
     public double[][] LineX = Array.Empty<double[]>(), LineS = Array.Empty<double[]>(), LineRaw = Array.Empty<double[]>();

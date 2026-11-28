@@ -43,7 +43,9 @@ public static class TownRiverHarbour
                 foreach (int r in clear) if (r + 1.3 > top && r - 0.3 < top + barge) top = r + 1.3;
             return top;
         }
-        double post = PostClear(Math.Max(yL + 6.8, rp.DrawRow + 1.85));
+        // (post 0's bow DrawApproach rows and a little below the drawbridge's passage, DrawRow + 1.8: a boat lying there
+        // for its turn does not keep villagers off the bridge)
+        double post = PostClear(Math.Max(yL + 6.8, rp.DrawRow + 1.85 + TownRulesRiver.DrawApproach));
         double lowest = n - 1.0 - barge;
         rp.WaitY[0] = rp.WaitY[1] = rp.WaitY[2] = Math.Min(post, lowest);
         Town.BuildLine(rp, LieBottom(rp), true);
@@ -69,6 +71,9 @@ public static class TownRiverHarbour
             Carve(rp, river, taken, pa, pb, new[] { Town.PlacePost0 }, out bestK);
         }
         rp.PoolPost = bestK;
+        // the landing stretch's lower end: half a row below post 0's barge, or below a crossing's row a boat waiting there
+        // for its turn would lie on
+        rp.StretchEnd = PostClear(rp.WaitY[0] + barge + 0.5);
         Town.BuildLine(rp, LieBottom(rp), true);
         rp.Stack = !quayOk && Town.PlaceRoom(rp, 1, out _) < Town.Margin - 1e-9;
     }

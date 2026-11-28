@@ -70,6 +70,16 @@ public static class TownRulesRiver
     // the stretch at a time and nobody meets anybody, so a visit takes the river twice in turn; this gives back part of
     // the visits an age that boats passing each other had (the lead's order of 28 November: at most a quarter).
     public static double OpenRiverSpeed = 3.75;
+    // n6 round 9 (the lead's decision, 28 November): no more than this many boats in a row ask for the same good; the
+    // next takes the next good in the town's list (TownRiver.SpawnBoat). Why: runs of four wool boats while the pasture
+    // could hardly be reached came in 5 of 40 runs (seeds 1 to 10, four bots) and, with boats now taking turns, left the
+    // landing idle (seed 8 cheapest: the landing's share by the middle of the age 0.284; with this rule 0.382, and every
+    // band passes).
+    // n6 round 9: villagers are kept off the drawbridge while a boat bound through it has its leading end this many rows
+    // from the passage (TownRiverBoats.BoatNearDraw); post 0 lies further off than that (TownRiverHarbour), so a boat
+    // lying there for its turn does not hold the bridge (it held it on every map: the crossing wait band).
+    public static double DrawApproach = 3.0;
+    public static int SameGoodRun = 2;            // (1 or 2: the river's state remembers the last two goods)
     // n6 round 5, the boats' traffic (TownRiverBoats.cs): hulls (rowboat, barge) in cells, as drawn; way gathered and lost
     // per second (cells/s^2); sideways from the line to a berth or post and back (cells/s); a gap kept at the mouth.
     // (n6 round 9: the barge 3.5 by 1.0 cells, was 4.25 by 1.0 (round 8) and 4.25 by 1.44: shorter helps most on the
@@ -112,9 +122,9 @@ public static class TownRulesRiver
     public static double LiftTime = 4.0;           // seconds to lift or lower the drawbridge before the winch
     public static double WinchStep = 0.12;          // lift time shrinks by this share per winch step
     public static double TollBase = 3000;            // coin per boat that passes the drawbridge
-    // more toll per toll step (n6 round 9: was 0.25; boats now take the river in turn and come one way at a time, so a few
-    // fewer pass the drawbridge before the seal and the toll steps' payback band ("toll steps back, all runs") fell to
-    // -2.1 %; the smallest change that brings it back moves only the extra toll a step brings)
+    // more toll per toll step (n6 round 9: was 0.25; boats now take the river in turn and come one way at a time, post 0
+    // lies three rows further from the drawbridge, so a few fewer pass it before the seal: "toll steps back, all runs" had
+    // 1.9 % at 0.25 and has 6.1 % at 0.26; a toll-only constant moves only what a toll step brings)
     public static double TollStep = 0.26;
 
     // ---- Purchases ----

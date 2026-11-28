@@ -178,8 +178,8 @@ public sealed partial class Town
         return false;
     }
 
-    /// <summary>The drawbridge is wanted up: a boat's hull is in its passage, or a boat's leading end is within three
-    /// rows of the passage with its way through it (walkers are kept off meanwhile).</summary>
+    /// <summary>The drawbridge is wanted up: a boat's hull is in its passage, or a boat's leading end is within
+    /// TownRulesRiver.DrawApproach rows of the passage with its way through it (walkers are kept off meanwhile).</summary>
     private bool BoatNearDraw()
     {
         foreach (var b in R!.Boats)
@@ -193,12 +193,12 @@ public sealed partial class Town
             if (target < b.Y)
             {
                 double lead = b.Y - half;
-                if (lead >= PassBottom && target - half < PassBottom && lead - PassBottom < 3.0) return true;
+                if (lead >= PassBottom && target - half < PassBottom && lead - PassBottom < TownRulesRiver.DrawApproach) return true;
             }
             else
             {
                 double lead = b.Y + half;
-                if (lead <= PassTop && target + half > PassTop && PassTop - lead < 3.0) return true;
+                if (lead <= PassTop && target + half > PassTop && PassTop - lead < TownRulesRiver.DrawApproach) return true;
             }
         }
         return false;

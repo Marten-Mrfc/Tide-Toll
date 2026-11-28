@@ -899,3 +899,76 @@ First age: every band identical (the bands' first-age lines are byte for byte th
   simulation's place" (the drawn boat is the simulation's); the geometry line prints the landing stretch; the watch
   goes on (up to 2700 s more, the same at every rate) until it meets two barges on the river at once (the scene; boats
   take turns now, so it comes later). Barges ship their sweeps from eight rows before the landing stretch.
+
+
+## Round 9, the landing's band (12:00 to 12:40 UTC; the lead's decisions)
+
+### The cause, traced (seed 8, cheapest bot, main beside the branch)
+On main the grain barge (boat 2) moved to the berth 3 s after boat 1 left it and filled (16 949), and wool boats 6 and 7
+filled (22 212); on the branch boat 1 moved from post 0 to the berth 45 s after boat 0 left (114 -> 159 s): a bug of mine
+held a boat at a waiting place while a boat going out was anywhere on the river, not only in the landing stretch; so
+the barge waiting at the second berth's place gave up (its 120 s ran out at 187, the berth came free at 189), and with
+a run of five wool boats in a row while the pasture could hardly be reached, the landing stood idle. Speed was not the
+cause: 4.54 and 5.0 cells a second on the long river gave 0.284 and 0.282 (dropped, nothing kept).
+
+### Kept (the lead's choice)
+- **The fix**: only a boat going out that is still in the landing stretch holds a boat lying at a waiting place back.
+- **No more than two boats in a row ask for the same good** (`TownRulesRiver.SameGoodRun`): the third takes the next
+  good in the town's list. The last two goods are saved with the river (`RiverState.LastGood0/1`; a save from before
+  loads with none: at worst one more of the same after loading; the save's version unchanged). Runs of four wool boats
+  came in 5 of 40 runs; seed 8 cheapest 0.284 -> 0.382.
+- Measured and not kept: a boat waiting never gives up (crossing wait -65 %, a queue instead of a gamble).
+- **Post 0 off the drawbridge's approach** (the crossing wait): a boat lying at post 0 bound for a berth, waiting for its
+  turn, had its bow 0.05 rows below the drawbridge's passage, inside `BoatNearDraw`'s three rows, so villagers were kept
+  off the bridge the whole time it lay there (on every map: post 0 started at DrawRow + 1.85). Seed 4 cheapest waited
+  245 s at a crossing for that reason (now 57 s; main 122). Post 0 now starts at DrawRow + 1.85 + `DrawApproach` (3.0,
+  named at the rule) on all 100 maps, chosen by the proof from there; the landing stretch's lower end (where a boat coming
+  in waits) is moved below a crossing's row where it would lie on one (`RiverPlan.StretchEnd`; seed 45's ford).
+  Static assertion `NoBoatLyingStillHoldsACrossing` (seeds 1 to 100): no lying spot on a crossing's row or in the
+  passage, and below the bridge every lying bow `DrawApproach` rows clear of the passage.
+- Also fixed: the stretch was given back after the grants of the same tick (a loaded town differed by one tick; the
+  save-and-play-on tests found it).
+- `TollStep` 0.26 kept: at 0.25 "toll steps back, all runs" had 1.9 % (after the post moved), at 0.26 5.3 %.
+
+### The proof, seeds 1 to 10, after the post moved (smallest room, 0.10 needed)
+1: 0.136, 2: 0.135, 3: 0.130, 4: 0.119, 5: 0.122, 6: 0.120, 7: 0.119, 8: 0.135, 9: 0.121, 10: 0.133. 100 of 100 maps
+pass, five as a stack (19, 39, 59, 86, 89).
+
+### Bands, final (second age, nearest run and margin; first age identical to main byte for byte)
+
+| band | main (a24225b) | final |
+| --- | --- | --- |
+| age 20-35 min, buyers (ceiling) | seed 9 cheapest first 29.64 min, 15.3 % | seed 8 cheapest first 32.20 min, 8.0 % |
+| age 20-35 min, buyers (floor) | seed 5 random affordable 20.53 min, 2.7 %  thin | seed 2 best payback first 20.72 min, 3.6 % |
+| crossing wait <= 240 s | seed 8 cheapest first 141 s, 41.1 % | seed 5 random affordable 129 s, 46.2 % |
+| drawbridge to seal >= 3.5 min | seed 2 cheapest first 4.97 min, 41.9 % | seed 1 best payback first 5.08 min, 45.2 % |
+| each crossing carries more | seed 1 cheapest first, 100.0 % | seed 1 cheapest first, 100.0 % |
+| ford crossings, all runs >= 300 | 776, 158.7 % | 1006, 235.3 % |
+| ford high-water wait, all runs >= 1000 | 7912, 691.2 % | 8183, 718.3 % |
+| ford only >= 2 min | seed 2 best payback first 2.98 min, 49.2 % | seed 10 saver 3.64 min, 82.2 % |
+| ford used on seeds >= 4 | 9, 125.0 % | 10, 150.0 % |
+| landing share >= 1/3 | seed 9 cheapest first 0.446, 33.9 % | seed 8 cheapest first 0.382, 14.5 % |
+| map gap <= 210 s | seed 1 best payback first 170 s, 19.0 % | seed 8 random affordable 161 s, 23.3 % |
+| nothing affordable <= 60 s | seed 6 cheapest first 40 s, 32.5 % | seed 6 cheapest first 49 s, 18.3 % |
+| purchases a minute >= 2 | seed 9 cheapest first 5.50, 175.0 % | seed 8 cheapest first 5.12, 156.2 % |
+| saver buys every new kind (misses) | seed 1 saver 0, 0.0 %  thin | seed 1 saver 0, 0.0 %  thin |
+| seal (every run) | seed 1 cheapest first, 100.0 % | seed 1 cheapest first, 100.0 % |
+| toll steps back, all runs >= 1.0 | spent 983975 earned 1076250, 9.4 % | spent 983975 earned 1035840, 5.3 % |
+| toll steps back, single run >= 0.35 | seed 4 cheapest first spent 24599 earned 17250, 100.4 % | seed 1 best payback first spent 24599 earned 18720, 117.4 % |
+| tolls before seal >= 2 | seed 2 cheapest first 3, 50.0 % | seed 1 best payback first 3, 50.0 % |
+
+Seal after the ring, mean per bot, main -> final: cheapest 27.35 -> 28.20, payback 24.72 -> 25.56, random 24.66 ->
+26.00, saver 25.55 -> 27.58 minutes. `LevelMinutesScale` not touched.
+
+The landing an age (40 runs, seeds 1 to 10, four bots), main -> final: boats come 21.6 -> 21.3, filled 10.5 -> 10.0,
+short at the berth 5.3 -> 4.6, gave up waiting 3.6 -> 4.2, the landing's coin 686 647 -> 628 753 (-8.4 %). Boats taking
+turns serve about the same number of boats; the landing earns 8 percent less over an age.
+
+### Tests added and replaced in this part
+- Added `TownBoatGoodsTests` (100 whole second ages, payback bot: never three boats in a row for one good, 2148 boats,
+  longest run 2; the last goods go through a save and the two play on alike; the kept version 2 and 3 saves load with
+  none and play on), `TownBoatProofTests.NoBoatLyingStillHoldsACrossing`.
+- `TownBoatTrafficTests`: old "never boats under way both ways" -> new "never boats under way toward each other (one
+  coming in below one going out)". Why: the fix lets a boat move up from post 0 inside the stretch while one going out is
+  below it: both under way, moving apart.
+- `TownTradesPinTests`: recorded anew on this final state (the comment says why; the trades' original hashes kept there).

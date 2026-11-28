@@ -23,9 +23,10 @@ public sealed partial class Town
     /// <summary>A follower keeps this much clear water (rows) behind the boat ahead, beyond their half lengths.</summary>
     public const double FollowGap = 1.0;
 
-    /// <summary>The landing stretch's rows: three above the upper berth's barge to half a row below post 0's barge.</summary>
+    /// <summary>The landing stretch's rows: three above the upper berth's barge to half a row below post 0's barge, or below
+    /// a crossing's row there (RiverPlan.StretchEnd).</summary>
     public double StretchTop => RiverPlan!.BerthY[0] - TownRulesRiver.BoatLength[1] / 2 - 3.0;
-    public double StretchBottom => RiverPlan!.WaitY[0] + TownRulesRiver.BoatLength[1] + 0.5;
+    public double StretchBottom => RiverPlan!.StretchEnd;
 
     public bool InStretch(BoatState b) => InStretchRow(b.Y, BoatLen(b));
     /// <summary>A hull this long with its middle at row y lies (partly) in the landing stretch.</summary>
@@ -60,12 +61,15 @@ public sealed partial class Town
             if (b.Phase == BoatPhase.Gone) continue;
             if (InComing(b)) inActive = true;
             if (OutGoing(i, b)) outActive = true;
-            if (b.Phase == BoatPhase.Leaving && b.Id >= 0) outWants = true;
+            // (a boat that wants out: one going out still in the landing stretch; below it, it is out and only meets
+            // boats coming in from the mouth, which outActive keeps off)
+            if (b.Phase == BoatPhase.Leaving && b.Id >= 0 && InStretch(b)) outWants = true;
         }
         // The stretch: given back, then given to the first who may have it (going out first, then the boat coming in that
         // is furthest up).
         int h = r.ReachHolder;
         if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsStretch(bs[h]))) h = -1;
+        r.ReachHolder = h;     // (given back before anyone asks: StretchOut reads it)
         if (h < 0)
         {
             for (int i = 0; i < bs.Length; i++)

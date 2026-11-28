@@ -209,6 +209,14 @@ public sealed partial class Town
         // River polish: while the ford is the only way over and the pasture works, one more boat in three wants Wool, so the far
         // bank is worth reaching by the slow, low-water ford (and people wait on the bank at high water).
         if (FordOnlyStretch && RiverPlotWorks(RiverPlotKind.Pasture) && h % 3 == 1) b.Good = Good.Wool;
+        // n6 round 9: no more than TownRulesRiver.SameGoodRun (2) boats in a row ask for the same good: the next takes the
+        // next good in the town's list (the last two are saved with the river; an old save has none)
+        if (r.LastGood0 == b.Good && (TownRulesRiver.SameGoodRun < 2 || r.LastGood1 == b.Good) && ng > 1)
+        {
+            int at = 0; for (int q = 0; q < ng; q++) if (goods[q] == b.Good) at = q;
+            b.Good = goods[(at + 1) % ng];
+        }
+        r.LastGood1 = r.LastGood0; r.LastGood0 = b.Good;
         b.Want = Math.Max(TownRulesRiver.BoatMinUnits, (int)Math.Round(CoinPerMinute * TownRulesRiver.BoatMinutes[(int)b.Kind] / Math.Max(0.1, BoatUnitPrice(b.Good) * CoinBonus) * CraneFactor));
         b.Request = id % 2 == 1;
         b.Skipper = (int)(Hash(Seed, id, 11) % (uint)TownRulesRiver.SkipperNames.Length);

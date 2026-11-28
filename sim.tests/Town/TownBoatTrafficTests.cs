@@ -8,7 +8,7 @@ namespace TideToll.Sim.Tests.Town;
 /// <summary>
 /// n6 round 9: the boats' traffic is a rule of the simulation (TownRiverBoats.cs: one right of way for the whole river),
 /// proved here tick by tick with no frame rate in it, over whole second ages on seeds 1 to 10 with two buyers, with rigid
-/// hulls (rectangles on Town.HullDir): never boats under way both ways, never two moving in the landing stretch, no two hulls closer than the drawing's margin
+/// hulls (rectangles on Town.HullDir): never boats under way toward each other, never two moving in the landing stretch, no two hulls closer than the drawing's margin
 /// each side, no hull out of the water or on the quay's face, no hull under the drawbridge's leaf unless it is fully up,
 /// no villager on the span while a hull is in the passage, and the longest a boat stands waiting for the right of way.
 /// </summary>
@@ -89,7 +89,17 @@ public class TownBoatTrafficTests
             }
         }
         s.BridgeWas = draw;
-        if (underIn > 0 && underOut > 0) { s.Meet++; if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: boats under way both ways"; }
+        // (boats under way both ways meet when one coming in is below one going out; above it they move apart)
+        double inLow = double.MinValue, outHigh = double.MaxValue;
+        for (int i = 0; i < bs.Length; i++)
+        {
+            var b = bs[i];
+            if (b.Phase == BoatPhase.Gone || b.Id < 0) continue;
+            bool moved = Math.Abs(b.Y - b.PrevY) > 1e-9 || Math.Abs(b.X - b.PrevX) > 1e-9;
+            if (moved && b.Phase == BoatPhase.Arriving) inLow = Math.Max(inLow, b.Y);
+            if (moved && b.Phase == BoatPhase.Leaving) outHigh = Math.Min(outHigh, b.Y);
+        }
+        if (underIn > 0 && underOut > 0 && inLow > outHigh) { s.Meet++; if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: boats under way toward each other"; }
         if (inStretch > 1) { s.TwoInStretch++; if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: {inStretch} boats moving in the landing stretch"; }
         s.MostUnderWay = Math.Max(s.MostUnderWay, underIn + underOut);
     }
@@ -126,8 +136,9 @@ public class TownBoatTrafficTests
         _out.WriteLine($"seed {seed} {kind}: boats come {s.Come}, {s.BoatTicks} boat-ticks, longest wait {s.LongestWait:0.0} s at {s.LongestWaitAt:0} ({s.LongestWho}), both ways {s.Meet}, two in the stretch {s.TwoInStretch}, most under way {s.MostUnderWay}, least room {s.LeastRoom:0.000} ({s.Touch} under the margin) {s.FirstTouch}, least inside the banks {s.LeastBank:0.000} ({s.Bank}) {s.FirstBank}, under the leaf {s.UnderLeaf}, walker with hull {s.WalkerWithHull}");
         Assert.True(s.BoatTicks > 1000, "boats came");
         // (was "never two boats under way" on the whole river; the lead's order of 28 November: boats going the same way may
-        // follow one another; nobody meets anybody, and in the landing stretch one moves at a time)
-        Assert.True(s.Meet == 0, $"never boats under way both ways ({s.Meet}): {s.First}");
+        // follow one another; nobody meets anybody, and in the landing stretch one moves at a time. Round 9's fix: a boat
+        // moving up from post 0 while one going out is below the stretch: both under way, moving apart)
+        Assert.True(s.Meet == 0, $"never boats under way toward each other ({s.Meet}): {s.First}");
         Assert.True(s.TwoInStretch == 0, $"never two boats moving in the landing stretch ({s.TwoInStretch}): {s.First}");
         Assert.True(s.Touch == 0, $"no two rigid hulls closer than the drawing's margin each side ({s.Touch} ticks): {s.FirstTouch}");
         Assert.True(s.Bank == 0, $"no rigid hull in a bank or on the quay's face ({s.Bank} ticks): {s.FirstBank}");
