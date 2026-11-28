@@ -2,6 +2,10 @@
 
 Branch `wt/n7-trades2-game` (worktree `build/wt/n7-trades2-game`), made from the names commit `a5f0660`; `claude/prototype-1` merged (the headwear, the icons, the board); `wt/n7-trades2` merged at `c924c80` (the rules). Brief: `trades2-build-sheet.md` "The interface", the game's side of "The figures and icons", "Tests and pictures".
 
+## The porters (the lead's decision, 10:45)
+
+The porters never open (`TownRules.TradePorters = false`): the second age has five trades, the full card at most six lines, the villager's card at most six caps (40 units each: they fit after the word "Trade" on neither rail, so the word goes; at 1280 x 720 at 150 they narrow to 37). The porter's head, icon, names and tooltip stay wired. game-layout's fixture keeps seven lines and seven caps.
+
 ## Names missed or wrong in the simulation (for the lead)
 
 - None missing. Everything is built on `TradeOpen`, `TradeInfo`, `SetTradeCount`, `SetVillagerTrade`, `GiveVillagerBackToTown`, `CanRaiseTrade` / `CanLowerTrade`, `VillagerView.Trade` / `.Likes`, `Town.TradeCount`, `Town.FirstAgeTrades`.
@@ -44,7 +48,8 @@ Branch `wt/n7-trades2-game` (worktree `build/wt/n7-trades2-game`), made from the
 | `LayoutRules.Expected` "Trades" | `z.Person` (156 high) | `TradesZone`: the Person zone's top and width, the height of the card's form for the lines open | the card is as tall as its lines, compact where it does not fit |
 | `LayoutRules.Expected` "Person" | the card hugging its lines inside the zone of 156 | `TradesZone` (as the Trades card) | the sheet: the villager's card takes the Trades card's height |
 | `LayoutFixture` "Person/Trade" | " · Carrier" | " · Shepherd" | the longest trade on the title now |
-| `LayoutFixture.Apply` | every fixture label and its parent made visible | the Trades card's labels get their texts but keep their visibility | a closed trade's line or a compact cell's name must not be forced on screen; the worst case is shown by `ShowEveryTrade` instead |
+| `LayoutFixture.Apply` | every fixture label and its parent made visible | the Trades card's labels and the word "Trade" before the caps get their texts but keep their visibility | a closed trade's line, a compact cell's name or the word the caps have taken the line from must not be forced on screen (the first run with seven caps failed "the word Trade under a cap" on all eight canvases for that reason alone); the worst case is shown by `ShowEveryTrade` instead |
+| `TownVillagers.MaxHeadStep` (read by game-trades' "a head changes over several frames, never in one") | the largest change of any head's scale in a frame, every figure | the same, figures drawn on from the frame before only; a figure placed afresh after a fast-forward (`_seen` cleared, when every figure is placed anew and its head snaps by design) is left out | the second-age part fast-forwards the town (`RunBot`) while the town is changing hats; at 120 fps two heads mid-change at that moment snapped 0.13 -> 1.00 (`fresh=True` in a diagnostic print) and failed the check (0.87); a step-2 run only passed because no head happened to be mid-change at a fast-forward. Ordinary changes are still measured every frame (headstep 0.17 / 0.32 / 0.08 at 60 / 30 / 120) |
 
 ## Results, round 1 (10:20-10:25 UTC, `wt/n7-trades2` merged at `c924c80`, each timing check under the heavy-run lock, one take each)
 
@@ -63,3 +68,19 @@ Branch `wt/n7-trades2-game` (worktree `build/wt/n7-trades2-game`), made from the
 - game-save: `SAVE PASS autosave-clock=0.67/0.67s background save 10009 bytes, identical`
 - game-settings: `SETTINGS PASS ... fits(2 sizes x 3 interface sizes x 4 sections)`
 - game-readout: `READOUT PASS ... cost at 60 fps 27.3 us/frame (gate 50), 21 B/frame (gate 300)`
+
+## Pictures (`docs/plans/n7/after2/`, JPEG quality 88, real frames)
+
+`tools/trades-shots.sh` with `TRADES_SHOTS_ARGS=--age2=4,9` (`TradesShots.Age2.cs`; xvfb, Mobile renderer, 60 fixed fps): a charter town (seed 1, the payback bot), rung in by its key, the age's page closed by a click, the bot until the pasture and the weaver's cottage are given, the town's own mix (no count set by hand; every first hint marked seen). Each name ends `-1920x1080`, `-1280x720` or `-1280x720-150` (interface 150 percent): `t2-card` (the left column: the full card with five trades and the Helpers, the compact card at 150), `t2-card-whole`, `t2-hover-whole` (the weavers' line hovered, its members ringed), `t2-tip` (the weavers' tooltip, 2 x), `t2-villager` (the villager's card with six caps), `t2-cap-tip` (the weaver's cap's tooltip, 2 x), and the street at two moments of the second age (`a`: level 21, minute 34 of the town; `b`: level 23, minute 39): `t2-street-{a,b}-before` (the shepherds and weavers in a Helper's hair, as the names commit drew them), `-after`, `-before-close` / `-after-close` (2 x), and `t2-street-{a,b}-pair`: one frame with the carrier and the shepherd in it (the town run on until the two stood within 9 cells).
+
+The town's own mix in the frames: moment a carriers 1, reapers 10, millers 11, shepherds 1, weavers 6, Helpers 0; moment b 1, 10, 10, 1, 8, 0.
+
+What I saw:
+- The full card at 1920 x 1080 and 1280 x 720: six lines, nothing cut, the counts right-aligned, the carriers' and shepherds' minus disabled at one member (muted pill); the card ends well above the bell. At 1280 x 720 at 150: the compact card, three rows of two cells and the Helpers' cell, inside its room above the bell; two-figure counts ("10", "11") stand close to the minus pill but clear of it.
+- The villager's card takes the Trades card's height: with six lines at 1080 and 720 it has about 60 to 70 units of empty paper below the caps (the sheet asks for the same height; it reads as a card with room, not as a fault, but a reviewer may want a note there). Six caps without the word "Trade", the current cap dark, the liked cap's fold; the cap's tooltip "Weaver" beside the card.
+- The weavers' tooltip: "Weavers make the cloth. / Members 6 / Work places 2 (the others are on the road) / ..." beside the card.
+- The hover rings on the whole window: as in step 2, thin and hard to find at the whole-town view (left from step 2's review, item 11).
+- The streets: straw hats, white caps and green stocking caps; the green cap reads at once at true size, also under wool and cloth. "Before" and "after" differ exactly in the weavers' and shepherds' heads (dark hair against green caps and the grey felt hat).
+- The carrier and the shepherd (`t2-street-a-pair`, `-b-pair`): the carrier's light blue kerchief with its pale hem and the shepherd's slate felt hat with its narrow brim can be told apart in the 2 x frames; at true size in a crowd the felt hat is a small grey-blue disc among straw hats, found by its colour, a second look rather than a first.
+- **Carrier and porter** (from the run of 10:24, before the porters were dropped; not kept): at true size on a real street I could **not** reliably tell them apart. Both are blue heads of about one size; the porter's fan shows when he is turned side-on (pushing a cart at the ferry it read), but from behind or in a queue a porter and a carrier were the same blue head. Moot now that there are no porters; if they come back, the asset builder's next step (a pale hem on the fan) is needed.
+- Not mine but seen: in the whole-window frames the charter's banner still shows in the second age. It is an artefact of how the pictures are made (the charter town is adopted and rung in within frames, the banner queued at the charter shows after); in play the banner shows at the charter itself.
