@@ -33,8 +33,10 @@ public static partial class LayoutRules
         "Choice" => z.Message(HudZones.ChoiceMaxH),
         // Fix round: the line grows upward from its zone's bottom edge when its text takes two lines (never into the middle).
         "Line" => new Rect2(z.Line.Position.X, z.Line.End.Y - Math.Max(z.Line.Size.Y, c.Size.Y), z.Line.Size.X, Math.Max(z.Line.Size.Y, c.Size.Y)),
-        "Person" => new Rect2(z.Person.Position, z.Person.Size.X, Math.Min(c.Size.Y, z.Person.Size.Y)), // n7: the card hugs its lines inside its zone (as the shop)
-        "Trades" => z.Person, // n7 trades: the Trades card, 156 high, in the villager card's zone (never both shown)
+        // n7 step 3: the Trades card is as tall as its form and open lines (HudZones.TradesCard); the villager's card in its
+        // place takes the same height (was: the villager's card hugging its lines inside a zone of 156; the Trades card 156).
+        "Person" => TradesZone(z, hud(c)),
+        "Trades" => TradesZone(z, hud(c)),
         _ => new Rect2(),
     };
 
@@ -73,6 +75,7 @@ public static partial class LayoutRules
             if (!allowed && r.Grow(-1).Intersects(middle)) fail("4-middle", id, canvas, $"{name} {r} enters the middle {middle}");
         }
         CheckFit(hud, z, id, canvas, fail, ref checks);
+        CheckTrades(hud, z, id, canvas, fail, ref checks);
         CheckRows(hud, id, canvas, fail, ref checks);
         CheckShop(hud, id, canvas, fail, ref checks);
         CheckTips(hud, z, id, canvas, fail, ref checks);

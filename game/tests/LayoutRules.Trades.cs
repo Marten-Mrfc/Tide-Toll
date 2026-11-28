@@ -1,0 +1,61 @@
+using System;
+using Godot;
+using TideToll.Sim.Town;
+
+namespace TideToll.Game.Tests;
+
+/// <summary>
+/// n7 step 3 (trades2-build-sheet.md "The interface"): the Trades card's rules on every canvas. The card (and the
+/// villager's card in its place) is the height its form gives for the lines open, in the form the canvas asks for
+/// (full when it fits its room above the bell and the tide, else compact); it ends inside that room; its lines or cells
+/// lie inside it apart from one another, each pill's hit area inside its line or cell and apart from every other.
+/// </summary>
+public static partial class LayoutRules
+{
+    private static TownHud hud(Control c)
+    {
+        for (Node? n = c; n != null; n = n.GetParent()) if (n is TownHud h) return h;
+        throw new InvalidOperationException("no TownHud above " + c.Name);
+    }
+
+    public static Rect2 TradesZone(HudZones z, TownHud h) =>
+        new(z.Person.Position, z.Person.Size.X, z.TradesCardPx(h.TradesLinesOpen, h.TradesCompactForm));
+
+    public static void CheckTrades(TownHud h, HudZones z, string id, string canvas, FailFn fail, ref int checks)
+    {
+        var card = h.GetNode<Control>("Root/Trades");
+        var person = h.GetNode<Control>("Root/Person");
+        int lines = h.TradesLinesOpen;
+        checks++;
+        if (!h.TradesFormWaiting && !h.TradesFormSwitching && h.TradesCompactForm != z.TradesCompact(lines))
+            fail("T-form", id, canvas, $"{lines} lines in the {(h.TradesCompactForm ? "compact" : "full")} form; the room ({z.PersonRoomPx} px) asks for the other");
+        checks++;
+        if (card.Position.Y + card.Size.Y > z.Person.Position.Y + z.PersonRoomPx + 1)
+            fail("T-room", id, canvas, $"the card ends at {card.Position.Y + card.Size.Y}, its room at {z.Person.Position.Y + z.PersonRoomPx}");
+        checks++;
+        if (Math.Abs(person.Size.Y - card.Size.Y) > 1) fail("T-same", id, canvas, $"the villager's card {person.Size.Y} high, the Trades card {card.Size.Y}");
+        if (!Shows(card)) return;
+        var cr = card.GetGlobalRect();
+        Span<Rect2> hits = stackalloc Rect2[2 * TownHud.TradeLines];
+        Span<Rect2> rows = stackalloc Rect2[TownHud.TradeLines];
+        int nh = 0, nr = 0;
+        foreach (var t in TownHud.TradeOrder)
+        {
+            var r = h.TradeLineRect(t);
+            if (r.Size.X <= 0) continue;
+            checks++;
+            if (!cr.Grow(1).Encloses(r)) fail("T-line", id, canvas, $"{t}'s line {r} leaves the card {cr}");
+            for (int k = 0; k < nr; k++) { checks++; if (rows[k].Grow(-1).Intersects(r.Grow(-1))) fail("T-line", id, canvas, $"{t}'s line {r} overlaps another {rows[k]}"); }
+            rows[nr++] = r;
+            if (t == Trade.None) continue;
+            foreach (var hr in new[] { h.TradeMinusHit(t), h.TradePlusHit(t) })
+            {
+                if (hr.Size.X <= 0) continue;
+                checks++;
+                if (!r.Grow(1).Encloses(hr)) fail("T-hit", id, canvas, $"{t}: a hit area {hr} leaves its line {r}");
+                for (int k = 0; k < nh; k++) { checks++; if (hits[k].Grow(-0.5f).Intersects(hr.Grow(-0.5f))) fail("T-hit", id, canvas, $"{t}: hit area {hr} overlaps {hits[k]}"); }
+                hits[nh++] = hr;
+            }
+        }
+    }
+}

@@ -30,7 +30,7 @@ public partial class LayoutTest : UiAudit
     private readonly List<string> _fails = new();
     private readonly SortedDictionary<string, int> _failKinds = new(StringComparer.Ordinal);
     private int _states, _checks, _maxLoud, _maxQuiet;
-    private string _budgetNote = "";
+    private string _budgetNote = "", _forms = "";
 
     protected override Task? StateHook(string id) => CheckState(id);
 
@@ -79,6 +79,9 @@ public partial class LayoutTest : UiAudit
                 LayoutFixture.Apply(Main.Hud);
                 await Frames(1);
                 LayoutRules.CheckFit(Main.Hud, new HudZones(canvas, s), card == 0 ? "fixture" : "fixture-trades", name, Fail, ref _checks);
+                // n7 step 3: the card's form and room with the longest texts in (and the villager's card the same height).
+                LayoutRules.CheckTrades(Main.Hud, new HudZones(canvas, s), card == 0 ? "fixture" : "fixture-trades", name, Fail, ref _checks);
+                if (card == 1) _forms += $" {name}:{Main.Hud.TradesLinesOpen}{(Main.Hud.TradesCompactForm ? "c" : "f")}";
                 if (card == 0) LayoutRules.CheckCatalogue(Main.Hud, new HudZones(canvas, s), name, Fail, ref _checks);
             }
         Main.Hud.ForceCanvas(null);
@@ -92,6 +95,7 @@ public partial class LayoutTest : UiAudit
             int shown = 0;
             for (int i = 60; i < _fails.Count && shown < 3; i++) if (_fails[i].StartsWith(kv.Key + " ")) { GD.Print("LAYOUT FAIL " + _fails[i]); shown++; }
         }
+        GD.Print("LAYOUT trades forms (lines open, c compact, f full):" + _forms);
         Notes.Add($"states={_states} canvases={Canvases.Length} checks={_checks} failures={_fails.Count} loud<={_maxLoud} quiet<={_maxQuiet}");
         Check(_fails.Count == 0, $"{_fails.Count} layout failures (first: {(_fails.Count > 0 ? _fails[0] : "")})");
     }

@@ -33,7 +33,7 @@ public static class LayoutFixture
         // longest text the card can show alone is the longest like (or the longest home with no like). The leaning line
         // is gone (its label stays hidden).
         ("Person/Home", "Likes carrying water"),
-        ("Person/Trade", " · Carrier"),
+        ("Person/Trade", " · Shepherd"),   // n7 step 3: the longest trade on the title (was " · Carrier")
         ("Person/TradeLabel", "Trade"),
         // The Trades card: the longest names and a two-figure count in every line.
         ("Trades/Heading", "Trades"),
@@ -41,6 +41,9 @@ public static class LayoutFixture
         ("Trades/LineCarriers/Name", "Carriers"), ("Trades/LineCarriers/Count", "99"),
         ("Trades/LineReapers/Name", "Reapers"), ("Trades/LineReapers/Count", "99"),
         ("Trades/LineMillers/Name", "Millers"), ("Trades/LineMillers/Count", "99"),
+        ("Trades/LineShepherds/Name", "Shepherds"), ("Trades/LineShepherds/Count", "99"),
+        ("Trades/LineWeavers/Name", "Weavers"), ("Trades/LineWeavers/Count", "99"),
+        ("Trades/LinePorters/Name", "Porters"), ("Trades/LinePorters/Count", "99"),
         ("Trades/LineHelpers/Name", "Helpers"), ("Trades/LineHelpers/Count", "99"),
         ("Person/Now", "Carrying cloth to the landing"),
         ("Person/Counts", "999 trips · earned     9,999,999"),
@@ -70,6 +73,9 @@ public static class LayoutFixture
             // cut at a word with an ellipsis when it would take a third line (was: written raw into a 3-line label).
             l.Text = path == "Ledger/NoteSection/Note" ? hud.NoteFit(text) : text;
             if (path == "Line/Box/Text") hud.FitLineFor(text);
+            // n7 step 3: the Trades card's lines and cells show as their form and the open trades say (a closed trade's
+            // line, or a name in the compact form, is not made visible).
+            if (path.StartsWith("Trades/")) continue;
             l.GetParent<Control>().Visible = true;
             l.Visible = true;
         }
