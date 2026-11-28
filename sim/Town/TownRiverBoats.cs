@@ -6,20 +6,18 @@ namespace TideToll.Sim.Town;
 /// n6 round 9: the boats' traffic. The simulation is the only place where a boat waits; the drawing shows it, smoothed.
 /// A boat is a rigid hull (TownRulesRiver.BoatLength by twice BoatHalfBeam) with way on it (Speed, gathered and lost at
 /// BoatAccel / BoatBrake). Under way it sails on the mover's line (Town.LineAt, both ways); sideways (BoatSideways) only
-/// standing, between the line and its place (a berth, a post, the gate; TownRiverLine.cs).
-/// <para><b>Nobody passes anybody under way.</b> Two rights of way, at most one boat under way in each:</para>
+/// standing, between the line and its place (a berth or post 0; TownRiverLine.cs).
 /// <list type="bullet">
-/// <item><b>The landing reach</b> (rows <see cref="ReachTop"/> to <see cref="ReachGate"/>): <see cref="RiverState.ReachHolder"/>.
-/// A boat that wants to move in it (in from the gate, out from its berth or post, from a post to a berth) takes it when it
-/// is free and the place it is going to is clear, and gives it back when it lies at its place, or (going out) once its
-/// bow is past the boat lying at the gate.</item>
-/// <item><b>The lower river</b> (from the gate to the mouth): held by the one boat under way in it: a boat going out (it
-/// takes the reach only when the lower river is free, and keeps it until it is off the map), or a boat coming in, from
-/// the mouth until it lies at the gate (or goes on into the reach). Nothing is stored for it: it is read from the boats.</item>
-/// <item>Going out before coming in: while a boat wants out, no boat is given the reach to come in and no new boat comes.
-/// A boat coming in that cannot take the reach as it comes to the gate lies at the gate.</item>
-/// <item><b>The drawbridge</b> (inside the reach): a boat holds with its leading end short of the leaf's footprint until
-/// the leaf is fully up; the leaf stays up while a hull is in the passage (BoatNearDraw).</item>
+/// <item><b>One right of way for the whole river</b> (<see cref="RiverState.ReachHolder"/>, saved as before): at most one
+/// boat is under way anywhere; every other lies at its berth or post 0. A boat takes it to go out (from its berth or the
+/// post), to move from the post to a berth come free, or to come in: a new boat comes onto the map only when the river is
+/// free and its place is clear, and takes it at once, so nobody waits in the stream. It is given back when the boat lies at
+/// its place or has left the map. Order: going out before coming in, then the lower boat number; a new boat last.</item>
+/// <item><b>The stack</b> (a map whose lower berth the harbour pool could not make passable, RiverPlan.Stack): the upper
+/// berth is taken first, a boat at the upper berth goes out only when the lower is empty, and no boat takes the lower berth
+/// while the upper one's boat is ready to go: nobody passes a boat lying at the lower berth.</item>
+/// <item><b>The drawbridge</b>: the boat under way holds with its leading end short of the leaf's footprint until the leaf
+/// is fully up; the leaf stays up while a hull is in the passage (BoatNearDraw).</item>
 /// </list>
 /// By index over the fixed array of boats; no allocation.
 /// </summary>
@@ -28,35 +26,20 @@ public sealed partial class Town
     internal static double BoatLen(BoatState b) => TownRulesRiver.BoatLength[(int)b.Kind];
     internal static double BoatBeam(BoatState b) => TownRulesRiver.BoatHalfBeam[(int)b.Kind];
 
-    /// <summary>The landing reach's rows: from three rows above the upper berth's barge to the gate.</summary>
-    public double ReachTop => RiverPlan!.BerthY[0] - TownRulesRiver.BoatLength[1] / 2 - 3.0;
-    public double ReachGate => RiverPlan!.GateY;
-    /// <summary>A boat going out gives the reach back once its bow (up-river end) is this far below the gate: past a barge
-    /// lying there.</summary>
-    private double ReachRelease => ReachGate + TownRulesRiver.BoatLength[1] + 0.3;
     /// <summary>Rows of the drawbridge's passage: the leaf's footprint and a margin each side.</summary>
     public double PassTop => RiverPlan!.DrawRow - 0.8;
     public double PassBottom => RiverPlan!.DrawRow + 1.8;
-    /// <summary>A boat coming in asks for the reach this many rows before its bow reaches the gate (so it need not stop).</summary>
-    private const double GateAsk = 3.0;
 
     /// <summary>The line's x for boat b at row y.</summary>
     internal double LineX(BoatState b, double y) => LineAt(RiverPlan!, (int)b.Kind, y);
 
-    /// <summary>Boat b's place code (berth or post; -1 none).</summary>
-    private static int PlaceOf(BoatState b) => b.Berth >= 0 ? b.Berth : b.WaitSlot >= 0 ? PlacePost(b.WaitSlot) : -1;
+    /// <summary>Boat b's place code (berth or post 0; -1 none).</summary>
+    private static int PlaceOf(BoatState b) => b.Berth >= 0 ? b.Berth : b.WaitSlot >= 0 ? PlacePost0 : -1;
 
     private void PlaceXY(BoatState b, int place, out double x, out double y) => PlacePose(RiverPlan!, place, (int)b.Kind, out x, out y, out _, out _);
 
-    /// <summary>Boat b lies exactly at the gate.</summary>
-    private bool AtGate(BoatState b)
-    {
-        PlaceXY(b, PlaceGate, out double gx, out double gy);
-        return Math.Abs(b.Y - gy) < 1e-9 && Math.Abs(b.X - gx) < 1e-9;
-    }
-
-    /// <summary>For tests and the drawing: boat b's rigid hull's heading: the line's chord on the line; a place's heading
-    /// at it; turning between the two while it moves sideways at a place's row; else straight up-river.</summary>
+    /// <summary>For tests and the drawing: boat b's rigid hull's heading: the line's on the line; a place's at it; turning
+    /// between the two while it moves sideways at a place's row; else straight up-river.</summary>
     public void HullDir(BoatState b, out double ux, out double uy)
     {
         var rp = RiverPlan!; int k = (int)b.Kind;
@@ -73,56 +56,59 @@ public sealed partial class Town
         ux = 0; uy = 1;
     }
 
-    private bool InReach(BoatState b) => b.Y - BoatLen(b) / 2 < ReachGate - 1e-9 && b.Y + BoatLen(b) / 2 > ReachTop;
-    private bool InLower(BoatState b) => b.Y + BoatLen(b) / 2 > ReachGate + 1e-9;
-
-    /// <summary>Whether boat b wants the reach: going out and not yet past the gate's boat; coming in (or moving on to its
-    /// place) with its bow at the gate or above it, or within GateAsk of it, and not yet lying at its place.</summary>
-    private bool WantsReach(BoatState b)
+    /// <summary>Boat b lies exactly at its place.</summary>
+    private bool AtPlace(BoatState b)
     {
-        if (b.Phase == BoatPhase.Leaving) return b.Y - BoatLen(b) / 2 <= ReachRelease;
-        if (b.Phase != BoatPhase.Arriving || PlaceOf(b) == PlaceGate) return false;   // (bound for the gate: it never enters the reach)
-        return b.Y - BoatLen(b) / 2 <= ReachGate + GateAsk + 1e-6;
+        int p = PlaceOf(b);
+        if (p < 0) return false;
+        PlaceXY(b, p, out double x, out double y);
+        return Math.Abs(b.X - x) < 1e-9 && Math.Abs(b.Y - y) < 1e-9;
     }
 
-    /// <summary>The lower river is busy for boat i: another boat is under way in it or holds it.</summary>
-    private bool LowerBusy(int i)
-    {
-        var bs = R!.Boats;
-        for (int j = 0; j < bs.Length; j++)
-        {
-            var o = bs[j];
-            if (j == i || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
-            if (o.Phase == BoatPhase.Leaving && (j == R.ReachHolder || InLower(o))) return true;
-            if (o.Phase == BoatPhase.Arriving && InLower(o) && !AtGate(o)) return true;
-        }
-        return false;
-    }
+    /// <summary>Whether boat b wants the right of way: going out (until it is off the map), or coming in (or moving on from
+    /// the post) and not yet lying at its place.</summary>
+    private bool WantsRiver(BoatState b) => b.Id >= 0 && (b.Phase == BoatPhase.Leaving || b.Phase == BoatPhase.Arriving && !AtPlace(b));
 
-    /// <summary>A boat wants out and does not yet hold the reach (going out before coming in).</summary>
-    private bool OutWaiting()
-    {
-        var bs = R!.Boats;
-        for (int j = 0; j < bs.Length; j++)
-            if (bs[j].Phase == BoatPhase.Leaving && j != R.ReachHolder && WantsReach(bs[j])) return true;
-        return false;
-    }
-
-    /// <summary>The place boat b is going to is clear: no other boat's hull lies in its rows.</summary>
+    /// <summary>No other boat's hull lies in the rows of boat i's place.</summary>
     private bool PlaceClear(int i)
     {
         var bs = R!.Boats; var b = bs[i];
         int place = PlaceOf(b);
         if (place < 0) return true;
         PlaceXY(b, place, out _, out double sy);
-        double h = BoatLen(b) / 2;
+        return RowsClear(i, sy, BoatLen(b) / 2);
+    }
+
+    private bool RowsClear(int i, double y, double h)
+    {
+        var bs = R!.Boats;
         for (int j = 0; j < bs.Length; j++)
         {
             var o = bs[j];
             if (j == i || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
             double oh = BoatLen(o) / 2;
-            if (o.Y - oh < sy + h - 1e-6 && o.Y + oh > sy - h + 1e-6) return false;
+            if (o.Y - oh < y + h - 1e-6 && o.Y + oh > y - h + 1e-6) return false;
         }
+        return true;
+    }
+
+    /// <summary>The stack's rules for boat i (RiverPlan.Stack): it may go out from the upper berth only when the lower
+    /// is empty, and may take the lower berth only when the upper's boat is not waiting to go out.</summary>
+    private bool StackAllows(int i)
+    {
+        if (!RiverPlan!.Stack) return true;
+        var bs = R!.Boats; var b = bs[i];
+        PlaceXY(b, 0, out _, out double upperY);
+        bool upperOut = false, lowerUsed = false;
+        for (int j = 0; j < bs.Length; j++)
+        {
+            var o = bs[j];
+            if (j == i || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
+            if (o.Phase is BoatPhase.Moored or BoatPhase.Arriving && o.Berth == 1) lowerUsed = true;
+            if (o.Phase == BoatPhase.Leaving && Math.Abs(o.Y - upperY) < 1e-9) upperOut = true;
+        }
+        if (b.Phase == BoatPhase.Leaving && Math.Abs(b.Y - upperY) < 1e-9 && lowerUsed) return false;
+        if (b.Phase == BoatPhase.Arriving && b.Berth == 1 && upperOut) return false;
         return true;
     }
 
@@ -132,76 +118,38 @@ public sealed partial class Town
         if (!r.PlotGiven[rp.PlotOf(RiverPlotKind.Landing).Id]) return;
         var bs = r.Boats;
         for (int i = 0; i < bs.Length; i++) { bs[i].PrevX = bs[i].X; bs[i].PrevY = bs[i].Y; }
-        // A town saved before: a boat lying where its place no longer is is put at its place, and a boat under way below
-        // the reach onto the line, at once, on the first tick after loading (the drawing places boats afresh on a load).
-        for (int i = 0; i < bs.Length; i++)
-        {
-            var b = bs[i];
-            if (b.Phase == BoatPhase.Gone || b.Id < 0) continue;
-            if (b.Phase is BoatPhase.Waiting or BoatPhase.Moored)
-            {
-                PlaceXY(b, PlaceOf(b) < 0 ? PlacePost(0) : PlaceOf(b), out double sx, out double sy);
-                if (Math.Abs(b.Y - sy) > 1e-6 || Math.Abs(b.X - sx) > 1e-6) { b.X = b.PrevX = sx; b.Y = b.PrevY = sy; b.Speed = 0; }
-            }
-            else if (!InReach(b) && Math.Abs(b.Y - GateMid(b)) > 1e-9 && Math.Abs(b.X - LineX(b, b.Y)) > 1e-6) { b.X = b.PrevX = LineX(b, b.Y); }
-        }
-        // A boat coming in bound for a post takes a berth come free before it reaches the reach.
-        for (int i = 0; i < bs.Length; i++)
-        {
-            var b = bs[i];
-            if (b.Phase != BoatPhase.Arriving || b.Berth >= 0 || b.WaitSlot < 0 || InReach(b) || i == r.ReachHolder) continue;
-            int free = FreeBerth();
-            if (free >= 0) { b.Berth = free; b.WaitSlot = -1; }
-        }
-        // The reach: given back, then given to the first who may have it (going out first, then the lower number).
+        if (!_boatsSettled) SettleBoats();
+        // The right of way: given back, then given to the first who may have it (going out first, then coming in).
         int h = r.ReachHolder;
-        if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsReach(bs[h]))) h = -1;
-        r.ReachHolder = h;
+        if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsRiver(bs[h]))) h = -1;
         if (h < 0)
         {
-            bool outWants = false;
-            for (int i = 0; i < bs.Length; i++) if (bs[i].Phase == BoatPhase.Leaving && bs[i].Id >= 0 && WantsReach(bs[i])) outWants = true;
             for (int i = 0; i < bs.Length; i++)
             {
                 var b = bs[i];
-                if (b.Phase == BoatPhase.Gone || b.Id < 0 || !WantsReach(b)) continue;
-                if (b.Phase == BoatPhase.Leaving) { if (LowerBusy(i)) continue; }
-                else
-                {
-                    if (outWants || !PlaceClear(i)) continue;
-                    if (InLower(b) && LowerBusy(i)) continue;
-                }
+                if (b.Phase == BoatPhase.Gone || !WantsRiver(b) || !StackAllows(i)) continue;
+                if (b.Phase == BoatPhase.Arriving && !PlaceClear(i)) continue;
                 if (h < 0) { h = i; continue; }
                 bool bo = b.Phase == BoatPhase.Leaving, ho = bs[h].Phase == BoatPhase.Leaving;
-                if (bo != ho ? bo : b.Id < bs[h].Id) h = i;
+                if (bo != ho ? bo : bo ? b.Id < bs[h].Id : b.Y < bs[h].Y - 1e-9 || Math.Abs(b.Y - bs[h].Y) <= 1e-9 && b.Id < bs[h].Id) h = i;
             }
         }
-        r.ReachHolder = h;
-        // The lower river: the one boat under way there (the holder of the reach, if it is there; else the boat going
-        // out lowest down, else the boat coming in nearest the gate); others there stand (only after an old save).
-        int low = -1;
-        for (int i = 0; i < bs.Length; i++)
+        // A new boat, last: only when nobody holds the river and nobody else wants it.
+        if (h < 0 && HighWater && Time >= r.NextBoatAt)
         {
-            var b = bs[i];
-            if (b.Phase is not (BoatPhase.Arriving or BoatPhase.Leaving) || b.Id < 0 || !InLower(b) || AtGate(b)) continue;
-            if (b.Phase == BoatPhase.Arriving && i != h && WantsReach(b) && Math.Abs(b.Y - GateMid(b)) < 1e-9) continue;
-            if (low < 0) { low = i; continue; }
-            var l = bs[low];
-            bool better = i == h ? true : low == h ? false
-                : b.Phase != l.Phase ? b.Phase == BoatPhase.Leaving
-                : b.Phase == BoatPhase.Leaving ? b.Y > l.Y : b.Y < l.Y;
-            if (better) low = i;
+            bool wanted = false;
+            for (int i = 0; i < bs.Length; i++) if (bs[i].Phase != BoatPhase.Gone && WantsRiver(bs[i])) wanted = true;
+            for (int i = 0; i < bs.Length && !wanted; i++)
+                if (bs[i].Phase == BoatPhase.Gone && SpawnBoat(bs[i])) { h = i; break; }
         }
+        r.ReachHolder = h;
         int n = Plan.Map.Size;
         for (int i = 0; i < bs.Length; i++)
         {
             var b = bs[i];
             switch (b.Phase)
             {
-                case BoatPhase.Gone:
-                    if (HighWater && Time >= r.NextBoatAt && !OutWaiting() && !LowerBusy(i) && GateClear()) SpawnBoat(b);
-                    break;
-                case BoatPhase.Arriving: StepArriving(i, b, h == i, low); break;
+                case BoatPhase.Arriving: if (h == i) StepArriving(b); else b.Speed = 0; break;
                 case BoatPhase.Waiting:
                 {
                     int free = FreeBerth();
@@ -216,7 +164,7 @@ public sealed partial class Town
                     else if (b.Patience <= 0) Leave(b, true);
                     break;
                 case BoatPhase.Leaving:
-                    StepLeaving(i, b, h == i, low);
+                    if (h == i) StepLeaving(b); else b.Speed = 0;
                     if (b.Y >= n + 1) { b.Phase = BoatPhase.Gone; b.Berth = -1; b.Speed = 0; if (r.ReachHolder == i) r.ReachHolder = -1; }
                     break;
             }
@@ -229,67 +177,79 @@ public sealed partial class Town
         }
     }
 
-    /// <summary>The row of boat b's middle when it lies at the gate.</summary>
-    private double GateMid(BoatState b) => ReachGate + BoatLen(b) / 2;
+    /// <summary>Set once the boats of a loaded town have been put where this rule has them (not saved).</summary>
+    private bool _boatsSettled;
 
-    /// <summary>No hull lies across the gate's rows (a new boat would come to lie there).</summary>
-    private bool GateClear()
+    /// <summary>On the first tick (a new age, or a town saved under an earlier rule): a boat lying where its place no longer
+    /// is is put at its place; a boat bound for a waiting place other than post 0 waits there if it is free; a boat going
+    /// out in the stream, or one that has no place left, is gone (it was leaving, or would wait in the stream); a boat
+    /// coming in in the stream goes on to its place, the nearest first, one at a time (the right of way's order). The
+    /// drawing places boats afresh on a load.</summary>
+    private void SettleBoats()
     {
-        double top = ReachGate, bottom = ReachGate + TownRulesRiver.BoatLength[1];
-        foreach (var o in R!.Boats)
-            if (o.Phase != BoatPhase.Gone && o.Id >= 0 && o.Y - BoatLen(o) / 2 < bottom && o.Y + BoatLen(o) / 2 > top) return false;
-        return true;
+        _boatsSettled = true;
+        var bs = R!.Boats;
+        int h = R.ReachHolder;
+        if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsRiver(bs[h]))) h = R.ReachHolder = -1;
+        bool postUsed = false;
+        for (int i = 0; i < bs.Length; i++)
+        {
+            var b = bs[i];
+            if (b.Phase == BoatPhase.Gone || b.Id < 0 || i == h) continue;     // (the holder is where this rule has it)
+            if (b.Berth < 0 && b.WaitSlot >= 0 && b.Phase is BoatPhase.Waiting or BoatPhase.Arriving)
+            {
+                if (postUsed) { b.Phase = BoatPhase.Gone; b.Berth = b.WaitSlot = -1; b.Speed = 0; continue; }
+                postUsed = true; b.WaitSlot = 0;
+            }
+            if (b.Phase is BoatPhase.Waiting or BoatPhase.Moored)
+            {
+                PlaceXY(b, PlaceOf(b) < 0 ? PlacePost0 : PlaceOf(b), out double sx, out double sy);
+                if (Math.Abs(b.X - sx) > 1e-9 || Math.Abs(b.Y - sy) > 1e-9) { b.X = b.PrevX = sx; b.Y = b.PrevY = sy; b.Speed = 0; }
+            }
+            else if (b.Phase == BoatPhase.Leaving && Math.Abs(b.X - LineX(b, b.Y)) < 1e-6)
+                { b.Phase = BoatPhase.Gone; b.Berth = -1; b.Speed = 0; }
+            else if (b.Phase == BoatPhase.Arriving && !AtPlace(b) && Math.Abs(b.X - LineX(b, b.Y)) > 1e-9)
+            {
+                // (in the stream under an earlier rule, or standing at its post to move on: on the line, or at the post)
+                if (b.Berth >= 0 && b.WaitSlot < 0 && OnPost(b)) continue;
+                b.X = b.PrevX = LineX(b, b.Y); b.Speed = 0;
+            }
+        }
     }
 
-    /// <summary>Coming in (or moving on to its place): up the line to the gate; with the reach, on up the line to its
-    /// place's row and sideways onto it; without it, sideways onto the gate to lie there.</summary>
-    private void StepArriving(int i, BoatState b, bool holder, int low)
+    /// <summary>Boat b lies at post 0 (moving on from it to a berth).</summary>
+    private bool OnPost(BoatState b)
+    {
+        PlaceXY(b, PlacePost0, out double x, out double y);
+        return Math.Abs(b.X - x) < 1e-9 && Math.Abs(b.Y - y) < 1e-9;
+    }
+
+    /// <summary>With the right of way: out of its place onto the line if it lies at one (standing), up the line to its
+    /// place's row, then sideways onto it.</summary>
+    private void StepArriving(BoatState b)
     {
         var rp = RiverPlan!;
-        int place = PlaceOf(b);
-        PlaceXY(b, place < 0 ? PlacePost(0) : place, out double sx, out double sy);
+        PlaceXY(b, PlaceOf(b), out double sx, out double sy);
         double lineX = LineX(b, b.Y);
-        b.Speed = Math.Abs(b.X - lineX) > 1e-9 ? 0 : b.Speed;
-        if (holder && Math.Abs(b.Y - sy) <= 1e-9)
+        if (Math.Abs(b.Y - sy) <= 1e-9)
         {
-            // at its row: sideways onto its place
             b.Speed = 0;
             b.X = Toward(b.X, sx, TownRulesRiver.BoatSideways * TownRules.Dt);
             if (Math.Abs(b.X - sx) <= 1e-9)
             {
                 if (b.Berth >= 0) { b.Phase = BoatPhase.Moored; b.Patience = TownRulesRiver.BoatPatience[(int)b.Kind]; }
                 else { b.Phase = BoatPhase.Waiting; b.Patience = TownRulesRiver.WaitPatience; }
-                R!.ReachHolder = -1;     // it lies at its place: the reach is free; it asks again to move on
+                R!.ReachHolder = -1;     // it lies at its place: the river is free
             }
-            return;
-        }
-        if (!holder)
-        {
-            if (InReach(b)) { b.Speed = 0; return; }                  // lying at its post, waiting for the reach
-            if (i != low && !AtGate(b) && Math.Abs(b.Y - GateMid(b)) > 1e-9) { b.Speed = 0; return; }   // (an old save)
-            double gy = GateMid(b);
-            if (Math.Abs(b.Y - gy) <= 1e-9)
-            {
-                // at the gate's row without the reach: sideways onto the gate and lie there
-                PlaceXY(b, PlaceGate, out double gx, out _);
-                b.Speed = 0;
-                b.X = Toward(b.X, gx, TownRulesRiver.BoatSideways * TownRules.Dt);
-                // (a boat bound for the gate, the second place to wait for a berth, now waits there)
-                if (place == PlaceGate && Math.Abs(b.X - gx) <= 1e-9) { b.Phase = BoatPhase.Waiting; b.Patience = TownRulesRiver.WaitPatience; }
-                return;
-            }
-            MoveAlong(b, -1, Math.Max(gy, Math.Min(b.Y, gy)));
-            b.X = LineX(b, b.Y);
             return;
         }
         if (Math.Abs(b.X - lineX) > 1e-9)
         {
-            // first out onto the line, standing
             b.Speed = 0;
             b.X = Toward(b.X, lineX, TownRulesRiver.BoatSideways * TownRules.Dt);
             return;
         }
-        int dir = sy < b.Y ? -1 : 1;                   // -1 up-river (the usual way), +1 down to a post (an old save)
+        int dir = sy < b.Y ? -1 : 1;                   // -1 up-river (the usual way), +1 down (from a waiting place above)
         double stop = Bridge(b, dir, sy);
         double drawY = rp.DrawRow + 0.5, was = b.Y;
         MoveAlong(b, dir, stop);
@@ -297,12 +257,10 @@ public sealed partial class Town
         if (CrossingExists(RiverLinkKind.Drawbridge) && was > drawY && b.Y <= drawY && !b.TollPaid) { b.TollPaid = true; PayToll(); }
     }
 
-    /// <summary>Going out: with the reach, sideways out onto the line from its place, then down the river.</summary>
-    private void StepLeaving(int i, BoatState b, bool holder, int low)
+    /// <summary>With the right of way: sideways out onto the line from its place, then down the river and off the map.</summary>
+    private void StepLeaving(BoatState b)
     {
         double lineX = LineX(b, b.Y);
-        bool inReach = b.Y - BoatLen(b) / 2 <= ReachRelease;
-        if (inReach && !holder || !inReach && i != low) { b.Speed = 0; return; }
         if (Math.Abs(b.X - lineX) > 1e-9 && b.Speed <= 1e-9)
         {
             b.X = Toward(b.X, lineX, TownRulesRiver.BoatSideways * TownRules.Dt);
@@ -350,24 +308,31 @@ public sealed partial class Town
 
     private static double Toward(double a, double b, double step) => a < b ? Math.Min(b, a + step) : Math.Max(b, a - step);
 
+    /// <summary>A free berth (the upper first), none while the stack forbids the lower.</summary>
     private int FreeBerth()
     {
         for (int k = 0; k < Berths; k++)
         {
             bool used = false;
             foreach (var o in R!.Boats) if (o.Phase is BoatPhase.Arriving or BoatPhase.Moored && o.Berth == k) used = true;
-            if (!used) return k;
+            if (used) continue;
+            if (k == 1 && RiverPlan!.Stack && UpperGoingOut()) continue;
+            return k;
         }
         return -1;
     }
 
-    /// <summary>A new boat comes in at the map's edge only when no boat's hull lies there.</summary>
-    private bool SpawnClear()
+    private bool UpperGoingOut()
     {
-        double y = Plan.Map.Size + 0.5, h = TownRulesRiver.BoatLength[1] / 2 + TownRulesRiver.BoatSpacing;
-        foreach (var o in R!.Boats)
-            if (o.Phase is BoatPhase.Arriving or BoatPhase.Leaving && Math.Abs(o.Y - y) < h + BoatLen(o) / 2) return false;
-        return true;
+        var bs = R!.Boats;
+        for (int j = 0; j < bs.Length; j++)
+        {
+            var o = bs[j];
+            if (o.Phase != BoatPhase.Leaving || o.Id < 0) continue;
+            PlaceXY(o, 0, out _, out double uy);
+            if (Math.Abs(o.Y - uy) < 1e-9) return true;
+        }
+        return false;
     }
 
     private bool HullInPassage()

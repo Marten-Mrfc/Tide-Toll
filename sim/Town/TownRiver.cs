@@ -176,20 +176,21 @@ public sealed partial class Town
         return false;
     }
 
-    private void SpawnBoat(BoatState b)
+    /// <summary>A new boat comes onto the map (n6 round 9: only when the river is free, TownRiverBoats.StepBoats), bound
+    /// for a free berth or post 0; false when it has no place.</summary>
+    private bool SpawnBoat(BoatState b)
     {
         var r = R!; var rp = RiverPlan!;
-        if (!SpawnClear()) return;      // n6 round 5: the boat before it still lies across the river's mouth
         int berth = FreeBerth(), wait = -1;
         if (berth < 0)
         {
-            for (int k = 0; k < TownRulesRiver.MaxBoats - 1 && wait < 0; k++)
+            for (int k = 0; k < 1 && wait < 0; k++)
             {
                 bool used = false;
                 foreach (var o in r.Boats) if (o.Phase is BoatPhase.Arriving or BoatPhase.Waiting && o.WaitSlot == k) used = true;
                 if (!used) wait = k;
             }
-            if (wait < 0) return;
+            if (wait < 0) return false;
         }
         int id = r.BoatsCome++;
         b.Id = id;
@@ -222,6 +223,7 @@ public sealed partial class Town
         b.PrevX = b.X; b.PrevY = b.Y;
         r.NextBoatAt = Time + TownRulesRiver.BoatGap;
         Emit(new TownEvent { Kind = TownEventKind.BoatArrived, Index = i32(b), Good = b.Good, Amount = b.Want, Level = (int)b.Kind, Value = b.Request ? 1 : 0, X = b.X, Y = b.Y });
+        return true;
     }
 
     private static int i32(BoatState b) => b.Id;

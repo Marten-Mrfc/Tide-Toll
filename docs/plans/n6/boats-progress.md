@@ -720,3 +720,77 @@ Stages 2 to 5 (the rule running, the pacing, the drawing, the checks): the brief
 simulation on this branch now carries the new rule and places; its traffic tests (`TownBoatTrafficTests`, old rule) are
 not rewired and the drawing is not adapted, so this branch is again an intermediate state; round 6 (`43b596b`) stays the
 last whole one.
+
+## Round 9, second take (from 09:40 UTC): the lead's decision: a harbour pool, one right of way, a 3.5-cell barge
+
+### How the water is stored, and the pool
+- The map's water is a grid of cells (`MapData.Water`, one byte a cell; `RiverX` a middle a row is the generator's and
+  is not read by the river plan). The first age walks on it and **it is not changed**: the first age's simulation stays
+  as it is.
+- The river plan keeps each row's water edges (`RiverPlan.West/East`: the first water cell and one past the last), and
+  now the cells it adds as water: **`RiverPlan.Pool`** (one byte a cell, `TownRiverHarbour.cs`), with `East` moved out
+  over them. Everything the boats read (banks, line, places, proof) reads `West/East`; the drawing will read the map's
+  water and the pool (stage 4).
+- **The carve** (`TownRiverHarbour.Lay`, after the plan's plots, points and lanes): for the quay's stretch (both berths,
+  a row each side) and then post 0's, pools are tried from the fewest cells up: each row's far edge is the furthest
+  river edge within `k` rows (0 to 6: the steps straightened) plus `w` cells (0 to 2), at most 2 cells past the river's
+  own edge in any row, its ends easing back a cell a row; the first that makes the proof pass at those places is kept.
+  The carve stops at a cell that carries anything: a plot of either age, a building, a natural ford cell, a road, a
+  river lane or a river point within 0.75 cells of its curve, and a crossing's row and the rows each side. Post 0 is
+  tried at each row from its first one (under the drawbridge) down 10 rows; the first where a pool makes it pass is kept.
+- If no pool makes the lower berth pass, the map's berths work as **a stack** (`RiverPlan.Stack`): the upper berth is
+  taken first, a boat at the upper berth goes out only when the lower is empty, and no boat takes the lower berth while
+  the upper one's boat is ready to go (`TownRiverBoats.StackAllows`, `FreeBerth`).
+- The barge is 3.5 by 1.0 cells (`TownRulesRiver.BoatLength`); the rowboat as before.
+- Berths: straight alongside the quay's face, 0.05 off it; where the bank along a berth runs aslant by more than 0.3 a
+  row the berth follows its chord (seed 59's quay runs at 0.6 a row: a straight barge lay 0.9 into the bank).
+- The line: per sample the corridor's slope (most room between the banks, within 1.2 a row), by a place within 0.24 of
+  it for most room to the boats lying there; smoothed; its far side 0.08 off the far bank down to a barge and a half
+  below post 0's barge, then easing onto the water's own middle; every sample and every quarter between kept 0.03 off
+  both banks.
+
+### The rule: one right of way, no gate
+`RiverState.ReachHolder` (saved as before) is now the whole river's right of way. At most one boat is under way; a new
+boat comes onto the map only when the river is free, nobody else wants it, and it has a place (a free berth, or post 0;
+`MaxBoats` 3: two at the berths, one at post 0); it takes the right of way at once, so nobody waits in the stream. Going
+out before coming in. A loaded town (any save) is settled on its first tick: boats lying are put at their places; a
+waiting boat beyond the first goes; a boat going out in the stream goes; a boat coming in in the stream goes on to its
+place when it has the right of way, the one furthest up first.
+
+### The proof (rigid rectangles, 0.10 each side between hulls, every hull inside the water and off the quay's face)
+**Seeds 1 to 10: all pass. Seeds 1 to 100: all 100 pass**, five of them with their berths as a stack (19, 39, 59, 86,
+89). Smallest room per seed (0.10 needed; a bank counts as 0.10 plus how far inside it):
+
+| seed | smallest | where | pool cells (quay + post 0) |
+| --- | --- | --- | --- |
+| 1 | 0.133 | barge on the line to the bank at row 80.6 (0.033 inside) | 0 + 0 |
+| 2 | 0.129 | barge on the line to the bank at row 116.6 (0.029 inside) | 0 + 0 |
+| 3 | 0.118 | barge on the line to the bank at row 102.6 (0.018 inside) | 5 + 3 |
+| 4 | 0.119 | berth 1: barge on the line at row 107.9 past a barge lying there | 3 + 0 |
+| 5 | 0.122 | berth 1: barge on the line at row 78.7 past a barge lying there | 0 + 6 |
+| 6 | 0.114 | barge on the line to the bank at row 53.4 (0.014 inside) | 7 + 6 |
+| 7 | 0.119 | berth 1: barge on the line at row 94.8 past a barge lying there | 4 + 0 |
+| 8 | 0.131 | barge on the line to the bank at row 42.1 (0.031 inside) | 0 + 0 |
+| 9 | 0.121 | barge on the line to the bank at row 33.6 (0.021 inside) | 17 + 5 |
+| 10 | 0.129 | rowboat on the line to the bank at row 94.4 (0.029 inside) | 1 + 0 |
+
+What stops the pool on the five stack maps (every row of the quay's stretch where the far bank could not move out):
+the far-bank lanes, which run along the bank there: seed 19 rows 45 to 55 (the lane from the far hub to a cottage, then
+the ford's lane to the far hub); seed 39 rows 94 to 102 (the ford's lane to the far hub); seed 59 rows 99 to 109 (the
+far hub's lane to a cottage, the ford's and the drawbridge's lanes to the far hub); seed 86 rows 57 to 66 (the ferry's and
+the ford's lanes to the far hub); seed 89 rows 80 to 87 (the far hub's lane to a cottage, the ford's lane). 345 pool cells
+over the 100 maps, at most 2 in a row.
+
+### Old saves
+The plan is rebuilt from the seed on load, so an old town gets the pool. `TownHarbourTests.ThePoolTakesNothingASaveCanHold`
+(seeds 1 to 100): the pool is the same on every build; every pool cell is land on the far bank beside the quay or post 0,
+and holds no plot of either age, building, ford cell, road or river-lane curve point, crossing row, or touch. The kept
+version 3 save (`ATownSavedBeforePlaysOn`) loads and plays ten minutes: never two under way, least room 0.214, no hull
+in a bank, nobody under the leaf, 7 boats come.
+
+### Pictures
+`docs/plans/n6/strips/harbour-pool.png` (`dotnet run --project tools/TideToll.Tools -c Release -- harbour --seeds
+1,3,6,9`, then `python3 tools/mockup/harbour_plot.py`): seeds 1, 3, 6, 9 before and after, the map's water light blue,
+the pool dark blue, cells the pool may not take grey, the quay's face brown, a barge (red) and a rowboat (white) at each
+berth and post 0, the barge's line blue and the rowboat's green. Seed 1 needs no pool; seed 3 5 + 3 cells, seed 6 7 + 6,
+seed 9 17 + 5 (a strip one or two cells wide along the far bank opposite the lower berth).

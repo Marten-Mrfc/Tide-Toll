@@ -3,18 +3,20 @@ using System;
 namespace TideToll.Sim.Town;
 
 /// <summary>
-/// n6 round 9: the river's geometry for boats, worked out once with the plan (RiverPlan) and read by the traffic, the
-/// drawing and the tests. Hulls are rigid rectangles (TownRulesRiver.BoatLength by twice BoatHalfBeam).
+/// n6 round 9: the river's geometry for boats, worked out once with the plan (RiverPlan; the harbour pool is carved in
+/// TownRiverHarbour.cs) and read by the traffic, the drawing and the tests. Hulls are rigid rectangles
+/// (TownRulesRiver.BoatLength by twice BoatHalfBeam).
 /// <list type="bullet">
-/// <item><b>The banks</b>: each row's water edges (RiverPlan.West/East), interpolated between row middles; along the quay
-/// the near limit is the quay's face (<see cref="QuayFace"/> into the water).</item>
-/// <item><b>The mover's line</b> (RiverPlan.LineX, per kind, every <see cref="LineStep"/> rows): every boat under way
-/// sails on it, both ways (nobody passes anybody under way). Down to <see cref="RiverPlan.LieBottom"/> (the stretch where
-/// boats lie: berths, posts, the gate) the hull lies hard against the far bank, the drawing's margin off it; below, it
-/// eases over <see cref="EaseRows"/> rows onto the water's own middle (the hull equally far from both banks). Laid off
-/// the real banks, not off a smoothed middle; the hull's heading is the line's chord over its length.</item>
-/// <item><b>The places</b>: a berth (straight, <see cref="LieOff"/> off the quay's face), a post or the gate (along the
-/// near bank's chord over the hull's length, LieOff off it at every row).</item>
+/// <item><b>The banks</b>: each row's water edges (RiverPlan.West/East: the map's water and the pool), interpolated
+/// between row middles; along the quay the near limit is the quay's face (<see cref="QuayFace"/> into the water).</item>
+/// <item><b>The mover's line</b> (RiverPlan.LineX/LineS, per kind, every <see cref="LineStep"/> rows): the one boat under
+/// way sails on it, both ways. Down to <see cref="RiverPlan.LieBottom"/> (where boats lie: the berths and post 0) the
+/// hull's far side lies <see cref="FarOff"/> off the far bank; below, it eases over <see cref="EaseRows"/> rows onto the
+/// water's own middle (the hull equally far from both banks). Laid off the real banks; the hull's heading is a slope
+/// chosen per sample (by a place, the one leaving most room to the boats lying there; elsewhere the one leaving most room
+/// between the banks), smoothed.</item>
+/// <item><b>The places</b>: a berth (straight, <see cref="QuayOff"/> off the quay's face), post 0 (along the near bank's
+/// chord over the hull's length, <see cref="LieOff"/> off it at every row).</item>
 /// <item><b>The proof</b> (<see cref="Proof"/>): every room a mover needs, for every kind against every kind.</item>
 /// </list>
 /// </summary>
@@ -25,6 +27,8 @@ public sealed partial class Town
     public const double QuayFace = 0.35, LieOff = 0.05;
     /// <summary>A boat at a berth lies alongside the quay's face, on its fenders: this far off it, straight.</summary>
     public const double QuayOff = 0.05;
+    /// <summary>A berth lies straight unless the bank along it runs aslant by more than this (cells a row).</summary>
+    public const double QuaySlant = 0.3;
     /// <summary>A hull must lie inside the banks (the drawing's bank check: no corner beyond the water's edge or the quay's
     /// face); in the proof's one number a bank counts as a hull lying Margin off: room to a bank + BankCount.</summary>
     public const double BankCount = Margin;
@@ -32,15 +36,19 @@ public sealed partial class Town
     public const double FarOff = 0.08;
     public const double LineStep = 0.25, LineY0 = -4.0;
     public const int EaseRows = 8;
-    /// <summary>Place codes: berth 0 and 1, post 0 (2), and the gate. A boat waiting for a berth lies at post 0 or, the
-    /// second, at the gate (MaxBoats - 1 boats can wait).</summary>
-    public const int PlaceGate = 3;
-    public static int PlacePost(int k) => k == 0 ? 2 : PlaceGate;
+    /// <summary>Place codes: berth 0 and 1, post 0 (2). A boat waiting for a berth lies at post 0 (an old save's other
+    /// waiting slots are post 0 too).</summary>
+    public const int PlacePost0 = 2;
+    public static int PlacePost(int k) => PlacePost0;
 
     internal static double Len(int kind) => TownRulesRiver.BoatLength[kind];
     internal static double Beam(int kind) => TownRulesRiver.BoatHalfBeam[kind];
 
     // ---- banks ----
+
+    /// <summary>The map's own water edges of row y (first water cell; one past the last).</summary>
+    internal static int WestOf(MapData map, int y) { int n = map.Size; for (int x = 0; x < n; x++) if (map.Water[y * n + x] != 0) return x; return n / 2; }
+    internal static int EastOf(MapData map, int y) { int n = map.Size; for (int x = n - 1; x >= 0; x--) if (map.Water[y * n + x] != 0) return x + 1; return n / 2 + 1; }
 
     public static double WestAt(RiverPlan rp, double y) => Edge(rp.West, y);
     public static double EastAt(RiverPlan rp, double y) => Edge(rp.East, y);
@@ -103,63 +111,124 @@ public sealed partial class Town
         ux = sl / l; uy = 1 / l;
     }
 
-    /// <summary>Lays the line for both kinds. At each sample the hull's slope is the one (within 0.7 a row) that leaves it
-    /// most room between the banks, smoothed over two rows: the hull lies along the water. Where boats lie its far side is
-    /// FarOff off the far bank; elsewhere its middle is half way between the banks; the stretch's end eases over EaseRows.</summary>
-    internal static void BuildLine(RiverPlan rp, double lieBottom, bool byPlaces = false)
+    /// <summary>Lays the line for both kinds. At each sample the hull's slope is the one (within 1.2 a row) that leaves it
+    /// most room between the banks (by a place, most room to the boats lying there), smoothed over a row: the hull lies
+    /// along the water. Where boats lie its far side is FarOff off the far bank; elsewhere its middle is half way between
+    /// the banks; the stretch's end eases over EaseRows. Last, a sample whose hull comes within BankKeep of a bank is moved
+    /// off it. Only the samples about rows from..to are laid again when the line exists.</summary>
+    internal static void BuildLine(RiverPlan rp, double lieBottom, bool byPlaces = false, double from = double.MinValue, double to = double.MaxValue)
     {
         int n = rp.West.Length, m = (int)Math.Ceiling((n + 8 - LineY0) / LineStep) + 1;
         rp.LieBottom = lieBottom;
-        var lineX = new double[2][]; var lineS = new double[2][];
+        bool all = rp.LineX.Length != 2 || rp.LineX[0].Length != m;
+        if (all) { rp.LineX = new[] { new double[m], new double[m] }; rp.LineS = new[] { new double[m], new double[m] }; rp.LineRaw = new[] { new double[m], new double[m] }; }
+        int i0 = all ? 0 : Math.Max(0, (int)Math.Floor((from - 4 - LineY0) / LineStep)), i1 = all ? m - 1 : Math.Min(m - 1, (int)Math.Ceiling((to + 4 - LineY0) / LineStep));
+        // the places' poses (place, lying kind) and the highest other place for each mover kind, once
+        var places = Places(rp);
+        var pose = new double[places.Length * 2 * 4]; var topQ = new double[places.Length * 2];
+        for (int q = 0; q < places.Length; q++)
+            for (int a = 0; a < 2; a++)
+            {
+                PlacePose(rp, places[q], a, out pose[(q * 2 + a) * 4], out pose[(q * 2 + a) * 4 + 1], out pose[(q * 2 + a) * 4 + 2], out pose[(q * 2 + a) * 4 + 3]);
+                topQ[q * 2 + a] = TopOther(rp, places[q], a);
+            }
         for (int kind = 0; kind < 2; kind++)
         {
             double len = Len(kind), b = Beam(kind);
-            var midS = new double[m];
-            for (int i = 0; i < m; i++)
+            var midS = rp.LineRaw[kind];
+            for (int i = i0; i <= i1; i++)
             {
-                double y = LineY0 + i * LineStep, bestM = double.MinValue, bestP = double.MinValue;
-                bool near = byPlaces && y <= lieBottom && NearPlace(rp, kind, y);
-                for (int k = -35; k <= 35; k++)
+                double y = LineY0 + i * LineStep;
+                bool near = false;
+                if (byPlaces && y <= lieBottom)
+                    for (int q = 0; q < places.Length; q++) for (int a = 0; a < 2; a++)
+                        if (Math.Abs(pose[(q * 2 + a) * 4 + 1] - y) < (Len(a) + len) / 2 + 0.5 && y >= topQ[q * 2 + kind] - 1e-9) near = true;
+                double best = double.MinValue, bs = 0, corridor = 0;
+                for (int pass = 0; pass < (near ? 5 : 3); pass++)
                 {
-                    double sl = k * 0.02;
-                    double far = FarX(rp, y, len, b, sl), width = far - NearX(rp, y, len, b, sl) - 1e-6 * Math.Abs(k);
-                    if (!near) { if (width > bestM) { bestM = width; midS[i] = sl; } continue; }
-                    // by a place: the slope that leaves the most room to the boats lying there, hard against the far bank
-                    double l = Math.Sqrt(1 + sl * sl), r = Math.Min(PassRoomAt(rp, kind, far - FarOff, y, sl / l, 1 / l), width + 1e-6 * Math.Abs(k) - FarOff + BankCount) - 1e-6 * Math.Abs(k);
-                    if (r > bestP) { bestP = r; midS[i] = sl; }
+                    // (passes 0 to 2: the corridor's slope, most room between the banks; by a place, passes 3 and 4 look
+                    // within 0.24 of it for the most room to the boats lying there)
+                    bool byPlace = pass >= 3;
+                    if (pass == 3) { corridor = bs; best = double.MinValue; }
+                    double c = bs;
+                    for (int k = pass == 0 ? -15 : pass == 3 ? -6 : -1; k <= (pass == 0 ? 15 : pass == 3 ? 6 : 1); k++)
+                    {
+                        double sl = pass == 0 ? k * 0.08 : pass == 3 ? corridor + k * 0.04 : c + k * (pass == 1 ? 0.04 : 0.02);
+                        if (pass != 0 && pass != 3 && k == 0) continue;
+                        double far = FarX(rp, y, len, b, sl), width = far - NearX(rp, y, len, b, sl), r = width;
+                        if (byPlace)
+                        {
+                            // by a place: the slope that leaves the most room to the boats lying there, hard against the far bank
+                            double l = Math.Sqrt(1 + sl * sl), ux = sl / l, uy = 1 / l, x = far - FarOff, room = width - FarOff + BankCount;
+                            for (int q = 0; q < places.Length; q++)
+                            {
+                                if (y < topQ[q * 2 + kind] - 1e-9) continue;
+                                for (int a = 0; a < 2; a++)
+                                {
+                                    int o = (q * 2 + a) * 4;
+                                    if (Math.Abs(pose[o + 1] - y) >= (Len(a) + len) / 2 + 0.5) continue;
+                                    room = Math.Min(room, RigidRoom(pose[o], pose[o + 1], pose[o + 2], pose[o + 3], Len(a) / 2, Beam(a), x, y, ux, uy, len / 2, b));
+                                }
+                            }
+                            r = room;
+                        }
+                        r -= 1e-6 * Math.Abs(sl);
+                        if (r > best) { best = r; bs = sl; }
+                    }
                 }
+                midS[i] = bs;
             }
-            var xs = new double[m]; var ss = new double[m];
-            for (int i = 0; i < m; i++)
+            var xs = rp.LineX[kind]; var ss = rp.LineS[kind];
+            for (int i = Math.Max(0, i0 - SmoothHalf); i <= Math.Min(m - 1, i1 + SmoothHalf); i++)
             {
                 double y = LineY0 + i * LineStep;
                 double w = y <= lieBottom ? 1 : y >= lieBottom + EaseRows ? 0 : Smooth(1 - (y - lieBottom) / EaseRows);
                 double sm = 0;
                 for (int d = -SmoothHalf; d <= SmoothHalf; d++) sm += midS[Math.Clamp(i + d, 0, m - 1)] / (2 * SmoothHalf + 1);
-                double far = FarX(rp, y, len, b, sm), mid = (far + NearX(rp, y, len, b, sm)) / 2;
-                xs[i] = mid + w * (Math.Max(mid, far - FarOff) - mid);
+                double far = FarX(rp, y, len, b, sm), near = NearX(rp, y, len, b, sm), mid = (far + near) / 2;
+                double x = mid + w * (Math.Max(mid, far - FarOff) - mid);
+                // (kept off both banks: the smoothed slope can bring a corner nearer than the sample's own)
+                if (x > far - BankKeep) x = Math.Max(mid, far - BankKeep);
+                if (x < near + BankKeep) x = Math.Min(mid, near + BankKeep);
+                xs[i] = x;
                 ss[i] = sm;
             }
-            lineX[kind] = xs; lineS[kind] = ss;
+            // Between samples the hull is interpolated: where it comes within BankKeep / 2 of a bank, both samples move off.
+            for (int pass = 0; pass < 4; pass++)
+                for (int i = Math.Max(0, i0 - SmoothHalf); i < Math.Min(m - 1, i1 + SmoothHalf); i++)
+                    for (int f = 1; f <= 3; f++)
+                    {
+                        double y = LineY0 + (i + f / 4.0) * LineStep;
+                        LineDir(rp, kind, y, out double ux, out double uy);
+                        SideRooms(rp, LineAt(rp, kind, y), y, ux, uy, len / 2, b, out double rn, out double rf);
+                        double d = 0;
+                        if (rf < BankKeep / 2) d = -(BankKeep / 2 - rf);
+                        else if (rn < BankKeep / 2) d = BankKeep / 2 - rn;
+                        if (d != 0) { xs[i] += d; xs[i + 1] += d; }
+                    }
         }
-        rp.LineX = lineX; rp.LineS = lineS;
     }
+
+    /// <summary>How far inside the near and the far bank a rigid hull lies (across the map).</summary>
+    private static void SideRooms(RiverPlan rp, double x, double y, double ux, double uy, double h, double w, out double near, out double far)
+    {
+        near = far = double.MaxValue;
+        for (int k = 0; k <= 10; k++)
+        {
+            double t = -h + 2 * h * k / 10;
+            for (int sd = -1; sd <= 1; sd += 2)
+            {
+                double px = x + t * ux - sd * w * uy, py = y + t * uy + sd * w * ux;
+                near = Math.Min(near, px - NearAt(rp, py)); far = Math.Min(far, EastAt(rp, py) - px);
+            }
+        }
+    }
+
+    /// <summary>The line's hull keeps at least this inside both banks at each sample (between samples the proof checks).</summary>
+    public const double BankKeep = 0.06;
 
     /// <summary>Samples each side over which the line's slopes are averaged.</summary>
     public static int SmoothHalf = 2;
-
-    /// <summary>A mover of this kind with its middle at row y passes a place where a boat can lie (it sails there only
-    /// below the highest other place).</summary>
-    private static bool NearPlace(RiverPlan rp, int kind, double y)
-    {
-        foreach (int p in Places(rp))
-            for (int a = 0; a < 2; a++)
-            {
-                PlacePose(rp, p, a, out _, out double py, out _, out _);
-                if (Math.Abs(py - y) < (Len(a) + Len(kind)) / 2 + 0.5 && y >= TopOther(rp, p, kind) - 1e-9) return true;
-            }
-        return false;
-    }
 
     /// <summary>The highest row (middle) of a mover of this kind at any place but p.</summary>
     private static double TopOther(RiverPlan rp, int p, int kind)
@@ -168,24 +237,6 @@ public sealed partial class Town
         foreach (int q in Places(rp))
             if (q != p) { PlacePose(rp, q, kind, out _, out double qy, out _, out _); top = Math.Min(top, qy); }
         return top;
-    }
-
-    /// <summary>The room between a mover (this kind, at x, y on heading u) and the boats of either kind lying at the places
-    /// it passes there.</summary>
-    private static double PassRoomAt(RiverPlan rp, int kind, double x, double y, double ux, double uy)
-    {
-        double room = 1.0;
-        foreach (int p in Places(rp))
-        {
-            if (y < TopOther(rp, p, kind) - 1e-9) continue;
-            for (int a = 0; a < 2; a++)
-            {
-                PlacePose(rp, p, a, out double px, out double py, out double pux, out double puy);
-                if (Math.Abs(py - y) >= (Len(a) + Len(kind)) / 2 + 0.5) continue;
-                room = Math.Min(room, RigidRoom(px, py, pux, puy, Len(a) / 2, Beam(a), x, y, ux, uy, Len(kind) / 2, Beam(kind)));
-            }
-        }
-        return room;
     }
 
     private static double Smooth(double u) => u * u * (3 - 2 * u);
@@ -198,11 +249,17 @@ public sealed partial class Town
         double len = Len(kind), b = Beam(kind);
         if (place < 2)
         {
-            y = rp.BerthY[place]; ux = 0; uy = 1;
-            x = NearX(rp, y, len, b, 0) + QuayOff;
+            // straight along the quay; where the bank runs aslant (more than QuaySlant a row over a barge's length) the
+            // quay's face follows its chord, berth by berth
+            y = rp.BerthY[place];
+            double lb = Len(1), qs = (WestAt(rp, y + lb / 2) - WestAt(rp, y - lb / 2)) / lb;
+            if (Math.Abs(qs) <= QuaySlant) qs = 0;
+            double ql = Math.Sqrt(1 + qs * qs);
+            ux = qs / ql; uy = 1 / ql;
+            x = NearX(rp, y, len, b, qs) + QuayOff;
             return;
         }
-        y = (place == PlaceGate ? rp.GateY : rp.WaitY[0]) + len / 2;
+        y = rp.WaitY[0] + len / 2;
         double s = (NearAt(rp, y + len / 2) - NearAt(rp, y - len / 2)) / len, l = Math.Sqrt(1 + s * s);
         ux = s / l; uy = 1 / l;
         x = NearX(rp, y, len, b, s) + LieOff;
@@ -287,7 +344,9 @@ public sealed partial class Town
                 double lm = Len(m) / 2, bm = Beam(m);
                 // (a mover sails only below the highest other place it goes to or comes from)
                 double topQ = TopOther(rp, place, m);
-                for (double ly = Math.Max(py - la - lm - 0.5, topQ); ly <= py + la + lm + 0.5; ly += 0.1)
+                // (a map whose berths work as a stack: nobody passes a boat lying at the lower berth, nor moves at the upper)
+                bool stackLower = rp.Stack && place == 1;
+                for (double ly = Math.Max(py - la - lm - 0.5, topQ); !stackLower && ly <= py + la + lm + 0.5; ly += 0.1)
                 {
                     LineDir(rp, m, ly, out double lux, out double luy);
                     double r = RigidRoom(px, py, pux, puy, la, ba, LineAt(rp, m, ly), ly, lux, luy, lm, bm);
@@ -295,7 +354,7 @@ public sealed partial class Town
                 }
                 foreach (int q in Places(rp))
                 {
-                    if (q == place || !others) continue;
+                    if (q == place || !others || stackLower && q == 0) continue;
                     for (double f = 0; f <= 1.0001; f += 0.1)
                     {
                         SidePose(rp, q, m, f, out double sx, out double sy, out double sux, out double suy);
@@ -309,10 +368,10 @@ public sealed partial class Town
         return room;
     }
 
-    private static readonly int[] PlaceList = { 0, 1, 2, PlaceGate };
-    /// <summary>The places a boat can need: both berths, post 0, the gate.</summary>
+    private static readonly int[] PlaceList = { 0, 1, PlacePost0 };
+    /// <summary>The places a boat can lie: both berths and post 0.</summary>
     public static int[] Places(RiverPlan rp) => PlaceList;
-    public static string PlaceName(int p) => p < 2 ? $"berth {p}" : p == PlaceGate ? "the gate" : $"post {p - 2}";
+    public static string PlaceName(int p) => p < 2 ? $"berth {p}" : "post 0";
     private static string KindName(int k) => k == 0 ? "rowboat" : "barge";
 
     /// <summary>How far inside the banks a hull of this kind on the line stays, its middle at every tenth of a row from the
