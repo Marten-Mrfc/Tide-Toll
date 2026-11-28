@@ -52,8 +52,8 @@ public partial class TownGround
 
     /// <summary>Curvature of the pool's drawn edge: a carved row's edge falls off this many metres a row squared
     /// toward its neighbours, so the staircase of carved cells is one eased line and its ends run into the river's bank.</summary>
-    public const float PoolEase2 = 0.6f;
-    private const int PoolReach = 4;
+    public const float PoolEase2 = 0.35f;
+    private const int PoolReach = 5;
 
     /// <summary>n6 round 10 (review r9 item 9): the pool's far water edge per row (metres) as the ground draws it: the
     /// carved edge (RiverPlan.East where it lies beyond the map's own water), dilated by a parabola
@@ -64,7 +64,7 @@ public partial class TownGround
     {
         int n = map.Size;
         var e = new float[n];
-        var target = new float[n];
+        var off = new float[n];
         var own = new float[n];
         bool any = false;
         for (int y = 0; y < n; y++)
@@ -72,23 +72,31 @@ public partial class TownGround
             int ownCell = 0;
             for (int x = n - 1; x >= 0; x--) if (map.Water[y * n + x] != 0) { ownCell = x + 1; break; }
             own[y] = (float)((map.RiverX[y] + map.RiverHalfW) * Cell);
-            target[y] = rp.East[y] > ownCell ? Math.Max(own[y], rp.East[y] * Cell) : float.MinValue;
+            // (how far the carved edge stands out of the river's own drawn edge in this row)
+            off[y] = rp.East[y] > ownCell ? Math.Max(0f, rp.East[y] * Cell - own[y]) : -1f;
             any |= rp.East[y] > ownCell;
         }
         if (!any) return e;
+        // dilated along the river, relative to its own bank (a river running aslant keeps its pool beside it)
         for (int y = 0; y < n; y++)
         {
-            float best = float.MinValue;
+            float best = -1f;
             for (int k = -PoolReach; k <= PoolReach; k++)
             {
                 int j = y + k;
-                if (j < 0 || j >= n || target[j] == float.MinValue) continue;
-                best = Math.Max(best, target[j] - PoolEase2 * k * k);
+                if (j < 0 || j >= n || off[j] < 0) continue;
+                best = Math.Max(best, off[j] - PoolEase2 * k * k);
             }
-            if (best == float.MinValue) continue;
-            e[y] = Math.Max(best, own[y]);
+            if (best < 0 && !NearPool(off, y)) continue;
+            e[y] = own[y] + Math.Max(0f, best);
         }
         return e;
+    }
+
+    private static bool NearPool(float[] off, int y)
+    {
+        for (int k = -PoolReach - 1; k <= PoolReach + 1; k++) { int j = y + k; if (j >= 0 && j < off.Length && off[j] >= 0) return true; }
+        return false;
     }
 
     /// <summary>The pool's drawn far edge at z (metres; linear between row middles as the shader reads it), 0 where

@@ -160,4 +160,15 @@ public partial class RiverLayer
         lengthM = (float)(_dbLen * Cell);
         return west;
     }
+
+    /// <summary>n6 round 10: whether a point (metres) lies within 1.6 cells of where a barge's bow lies at post 0 (its
+    /// pile stands half a row ahead of it): the ford's stepping stones keep off it.</summary>
+    private bool NearPile(Vector3 at)
+    {
+        var rp = _plan!;
+        Town.PlacePose(rp, Town.PlacePost0, (int)BoatKind.Barge, out double x, out double y, out _, out double uy);
+        double by = y - uy * (TownRulesRiver.BoatLength[(int)BoatKind.Barge] / 2 + 0.25);
+        double dx = at.X / Cell - Town.WestAt(rp, by), dy = at.Z / Cell - by;
+        return dx * dx + dy * dy < 1.6 * 1.6;
+    }
 }

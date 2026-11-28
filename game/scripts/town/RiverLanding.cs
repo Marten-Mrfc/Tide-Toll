@@ -138,6 +138,7 @@ public partial class RiverLanding : Node3D
     private void BuildQuay(Town t, RiverPlan rp)
     {
         _root?.QueueFree();
+        _tip = null; _tipSig = int.MinValue;   // (n6 round 10: the tooltip went with the old quay: a second town in one session)
         _root = new Node3D { Name = "Quay", Visible = false };
         AddChild(_root);
         _plan = rp;

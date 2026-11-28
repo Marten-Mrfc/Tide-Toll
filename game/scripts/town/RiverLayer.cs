@@ -283,6 +283,7 @@ public partial class RiverLayer : Node3D
                     float u = i / (float)k;
                     var at = a.Lerp(b, u) + across * (MathF.Sin(u * MathF.PI) * 0.9f + 0.15f * MathF.Sin(i * 3.7f));
                     if (MathF.Abs(at.X - midX) < 1.3f * Cell) continue;
+                    if (NearPile(at)) continue;   // (n6 round 10: no stepping stone on the waiting place's pile or bow)
                     var st = Fit(m, 2.2f, 2.2f, yaw + 0.25f * MathF.Sin(i * 2.3f), 1f);
                     st.Position = at;
                     root.AddChild(st);

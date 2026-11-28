@@ -165,7 +165,7 @@ public partial class BoatStrips : TownTestBase
             if (name == "wait" && T.RiverPlan is { } rp)
             {
                 double qc = (rp.BerthY[0] + rp.BerthY[1]) / 2;
-                nat.Z = (float)(sh.Y + Math.Clamp((qc - sh.Y) / 2, -8.0, 8.0)) * TownGround.Cell;
+                nat.Z = (float)(sh.Y + Math.Clamp((qc - sh.Y) / 2, -4.5, 4.5)) * TownGround.Cell;
             }
             Main.Rig.LookAt(nat, WorkStrips.NormalSize, instant: true);
             await Capture($"boat-{name}-normal", k);

@@ -54,8 +54,9 @@ public partial class RiverBoats
         // its own box: its foot on the deck, its middle on its spot, two by three in the hold (the barge's hold is
         // amidships, the rowboat's between its thwarts), a little larger than a carried load so the good reads.
         var aabb = ModelLib.Mesh(model).GetAabb();
-        float sc = barge ? 2.0f : 1.5f;
-        float deck = barge ? 0.8f : 0.25f, zc = barge ? -0.35f : 0.1f, dzr = barge ? 1.05f : 0.72f, dxc = barge ? 1.0f : 0.62f;
+        // (n6 round 10: sized to the slim barge's hold, 1.2 by 2.9 m inside its coaming, two by three, nothing over its sides)
+        float sc = barge ? 1.45f : 1.5f;
+        float deck = barge ? 0.72f : 0.25f, zc = barge ? -0.1f : 0.1f, dzr = barge ? 0.9f : 0.72f, dxc = barge ? 0.6f : 0.62f;
         var mid = aabb.Position + aabb.Size / 2f;
         for (int k = 0; k < CargoSlots; k++)
         {
