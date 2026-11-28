@@ -17,6 +17,7 @@ namespace TideToll.Game.Tests;
 /// </summary>
 public partial class BoatsTest
 {
+    private long _cargoOut, _cargoSeen;
     private long _signWrong, _signSeen, _pileOnHull;
     private long _tipDry, _notShipped, _wakeStill, _passBlocked, _passSamples, _tipSamples;
     private double _worstTip = 1e9, _worstOpen = 1e9;
@@ -55,6 +56,12 @@ public partial class BoatsTest
                 if (room < 0) Fault(ref _tipDry, "tip", $"boat {i} ({v.Kind} {v.Phase}) {(s < 0 ? "left" : "right")} tip at ({tip.X:0.00},{tip.Y:0.00}) {room:0.00} over the bank (sweeps out {b.SweepsOut(i):0.00})");
             }
             if (lies && b.SweepsOut(i) > 0.001f) Fault(ref _notShipped, "ship", $"boat {i} ({v.Kind} {v.Phase}) sweeps out {b.SweepsOut(i):0.000}");
+            // the cargo inside the hold's outline
+            if (b.CargoShown(i) > 0)
+            {
+                _cargoSeen++;
+                if (b.CargoReach(i) > b.HoldHalf(i)) Fault(ref _cargoOut, "cargo", $"boat {i} ({v.Kind} {v.Good}) cargo reaches {b.CargoReach(i):0.00} m of the hold's {b.HoldHalf(i):0.00}");
+            }
             // the waiting sign names the boat lying at its place
             if (v.Phase == BoatPhase.Waiting && _stillFor[i] > 1.0)
             {
@@ -102,6 +109,7 @@ public partial class BoatsTest
         Soft(_notShipped == 0, $"sweeps and oars shipped whenever moored or waiting ({_notShipped} frames)");
         Soft(_wakeStill == 0, $"no wake on a boat lying still ({_wakeStill} frames)");
         Soft(_passBlocked == 0, $"the leaf up and the opening over the whole hull in the bridge's rows ({_passBlocked} frames of {_passSamples})");
+        Soft(_cargoOut == 0 && _cargoSeen > 0, $"every cargo piece inside the hull's across-range ({_cargoOut} frames of {_cargoSeen})");
         Soft(_signWrong == 0, $"every boat lying at a waiting place has its sign showing its good and waiting ({_signWrong} of {_signSeen} frames)");
         Soft(_signSeen > 0, "the watch met a boat lying at a waiting place");
         Soft(_pileOnHull == 0, $"no hull over a mooring pile ({_pileOnHull} frames)");
