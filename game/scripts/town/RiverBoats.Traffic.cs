@@ -20,6 +20,9 @@ public partial class RiverBoats
         _leaf = (float)t.DrawbridgeAngle;
     }
 
+    /// <summary>Ticks the driver ran without telling (a test's RunBot, a load): the leaf at the simulation's angle now.</summary>
+    private void LeafJump(Town t) { _leaf = _leafPrev = (float)t.DrawbridgeAngle; }
+
     /// <summary>The leaf as drawn this frame: the simulation's, between its last two ticks (never lower than it is now).</summary>
     public float LeafShown(float a, float sim) => Math.Max(sim, _leafPrev + (_leaf - _leafPrev) * a);
 

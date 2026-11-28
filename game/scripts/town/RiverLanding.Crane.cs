@@ -21,7 +21,9 @@ public partial class RiverLanding
     private Vector3 _craneAt;
     private int[] _ldId = Array.Empty<int>(), _ldLoaded = Array.Empty<int>();
     private readonly int[] _pending = new int[2];
-    private int _liftBerth = -1, _liftUnits, _liftSlot = -1;
+    // (n6 round 10: whose visit the loads waiting at each berth, and the load in the air, belong to: the boat's id)
+    private readonly int[] _pendingId = { -1, -1 };
+    private int _liftBerth = -1, _liftUnits, _liftSlot = -1, _liftId = -1;
     private float _liftU, _yaw, _radius = 4f, _hookY = 3f, _netA, _wheelA, _restYaw;
     private bool _craneOn;
     private Good _liftGood;
@@ -40,8 +42,23 @@ public partial class RiverLanding
     public float WheelAngle => _wheelA;
     /// <summary>n6 round 10: loads the simulation has put aboard the boat at berth k that have not yet landed in its
     /// hold in the picture (waiting on the quay or in the air): the boat's drawn cargo leaves them out, so a load is
-    /// seen to land in the hold.</summary>
-    public int Unlanded(int k) => k < 0 || k > 1 ? 0 : _pending[k] + (_liftBerth == k ? _liftUnits : 0);
+    /// seen to land in the hold.
+    /// Only the moored boat's own visit counts: loads left from the boat before at that berth, or still in the air when
+    /// it left, are never this boat's.</summary>
+    public int Unlanded(int k)
+    {
+        if (k < 0 || k > 1) return 0;
+        int id = MooredId(_drv.Town, k);
+        if (id < 0) return 0;
+        return (_pendingId[k] == id ? _pending[k] : 0) + (_liftBerth == k && _liftId == id ? _liftUnits : 0);
+    }
+
+    /// <summary>The id of the boat the simulation has moored at berth k, or -1.</summary>
+    private static int MooredId(Town t, int k)
+    {
+        for (int i = 0; i < t.BoatCount; i++) { var v = t.Boat(i); if (v.Phase == BoatPhase.Moored && v.Berth == k) return v.Id; }
+        return -1;
+    }
 
     private void BuildCrane(Town t)
     {
@@ -104,7 +121,10 @@ public partial class RiverLanding
                 int d = v.Loaded - _ldLoaded[i];
                 UnitsSeen += d;
                 int k = _boats.Follower(i)?.Berth ?? -1;
-                _pending[k == 1 ? 1 : 0] += d;
+                k = k == 1 ? 1 : 0;
+                // (a new visit at this berth: what waited for the boat before went aboard it unseen)
+                if (_pendingId[k] != v.Id) { UnitsUnseen += _pending[k]; _pending[k] = 0; _pendingId[k] = v.Id; }
+                _pending[k] += d;
             }
             _ldLoaded[i] = v.Loaded;
         }
@@ -117,7 +137,8 @@ public partial class RiverLanding
         {
             if (_pending[k] <= 0) continue;
             int sl = SlotAt(t, k);
-            if (sl < 0) { UnitsUnseen += _pending[k]; _pending[k] = 0; }
+            // (gone, or another boat at the berth: the loads belonged to the boat that left)
+            if (sl < 0 || t.Boat(sl).Id != _pendingId[k]) { UnitsUnseen += _pending[k]; _pending[k] = 0; }
         }
         int ready = -1;
         for (int k = 0; k < 2 && ready < 0; k++) if (_pending[k] > 0 && Alongside(t, k)) ready = k;
@@ -126,6 +147,7 @@ public partial class RiverLanding
             _liftBerth = ready;
             _liftUnits = _pending[_liftBerth]; _pending[_liftBerth] = 0;
             _liftSlot = SlotAt(t, _liftBerth);
+            _liftId = _pendingId[_liftBerth];
             _liftGood = _liftSlot >= 0 ? t.Boat(_liftSlot).Good : Good.Grain;
             _liftU = 0;
             Lifts++;
@@ -159,7 +181,7 @@ public partial class RiverLanding
     private void Finish()
     {
         UnitsDone += _liftUnits;
-        _liftBerth = -1; _liftUnits = 0; _liftSlot = -1;
+        _liftBerth = -1; _liftUnits = 0; _liftSlot = -1; _liftId = -1;
     }
 
     private void Crane(float delta, int steps)

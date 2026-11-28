@@ -131,7 +131,8 @@ public partial class RiverBoats : Node3D
         int n = t.BoatCount;
         float a = _drv.Alpha;
         // Ticks the driver ran without telling (a test's RunBot, a load): the boats where the simulation has them now.
-        if (t.Tick != _tickSeen) { for (int i = 0; i < n; i++) Track(t, i, true); KeepPose(n); _tickSeen = t.Tick; }
+        // (n6 round 10: and the leaf where the simulation has it, not left at its angle from before the jump)
+        if (t.Tick != _tickSeen) { for (int i = 0; i < n; i++) Track(t, i, true); KeepPose(n); LeafJump(t); _tickSeen = t.Tick; }
         for (int i = 0; i < n; i++) Draw(t, i, a, (float)delta);
         Landing.Frame(t, (float)delta);
         for (int i = 0; i < n; i++) Cargo(t, i);
