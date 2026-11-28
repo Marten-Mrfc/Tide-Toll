@@ -972,3 +972,24 @@ turns serve about the same number of boats; the landing earns 8 percent less ove
   coming in below one going out)". Why: the fix lets a boat move up from post 0 inside the stretch while one going out is
   below it: both under way, moving apart.
 - `TownTradesPinTests`: recorded anew on this final state (the comment says why; the trades' original hashes kept there).
+
+## Round 9, stage 5: the checks (on the branch merged with `claude/prototype-1` at 2139535, the trades in the game)
+Run by me, timing checks under `tools/with-heavy-lock.sh`:
+- game-build: 0 warnings, 0 errors. sim.tests: 352 of 352. ledger: 534 rows, 0 problems.
+- game-boats: BOATS RATES PASS at 60, 30 and 120 ("boats trace: 22199 places compared, largest difference 0.0000 cells,
+  0 differ"; step 0.416 cells a tick, turn 10.0 degrees a tick; boats' node 0 B a frame).
+- game-river: RIVER PASS. game-perf: PERF PASS. game-readout: READOUT PASS (26.4 us a frame, 21 B).
+- game-smoke: SMOKE PASS. game-town: TOWN PASS. game-save: SAVE PASS. game-ink: ASSET AUDIT PASS (barge 0.318 of
+  0.32, rowboat 0.329 of 0.38).
+- The rest: below, as they came.
+- The boats' tags the picture review saw ("Wool 0 of 74" over a rowboat) are main's floating boat labels; on this
+  branch boats carry none (the berth's sign says it, since night 6 round 1), so nothing of it is left to fix here.
+- game-playthrough: PLAY PASS charter=34.5min buys=201 paves=24 extends=14 bells=78 clicks=200 keys=107.
+- game-layout: LAYOUT PASS (the trades' new clip rule 3 included).
+- game-work: WORK RATES PASS. game-work-places: WORK PLACES PASS at 60, 30 and 120. game-people: PEOPLE RATES PASS.
+  game-trades: TRADES RATES PASS.
+- **game-motion: FAILS at 30 fps** (twice, under the lock): "tab-turned-back: frame 5 allocated 276536 bytes (gate
+  8192), most of it in (input, the engine, the test)"; 60 and 120 pass (a first run also had "choice: frame 385 took
+  6.71 ms of CPU (gate 6)" at 60, which passed on the rerun). A copy of `claude/prototype-1` (2139535) run the same way
+  passes at all three rates; this branch before the trades' merge passed at all three (12:08). Not the pool's shader
+  (the main branch's ground shader in this branch fails the same). Cause not found by the deadline.
