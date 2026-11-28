@@ -93,7 +93,7 @@ public partial class RiverBoats : Node3D
     {
         foreach (var c in _fleet.GetChildren()) { _fleet.RemoveChild(c); c.QueueFree(); }
         _boat = new Node3D[n]; _float = new Node3D[n]; _row = new Node3D[n]; _barge = new Node3D[n];
-        _cargo = new MeshInstance3D[n][];
+        _cargo = new MeshInstance3D[n][]; _cargoReach = new float[n];
         _sig = new int[n]; _cargoGood = new Good[n]; _seenId = new int[n]; _seenPhase = new BoatPhase[n];
         _on = new bool[n]; _barged = new bool[n];
         _f = new BoatFollower[n];
