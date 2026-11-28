@@ -60,6 +60,37 @@ def head_felthat(band=None):
     return m
 
 
+def head_felthat_candidate(kind):
+    """The review of the game (n7 step 3, item 4): the Slate felt hat is a blue-grey disc beside the carrier's River
+    kerchief at true size. Candidates, palette colours only, none a tunic's:
+    "dark": a Wet mudflat felt hat (the palette's darkest grey-brown that is not a tunic's, Mud, nor Ink) with a Limewash
+    band at the crown's foot; "limecrown": today's Slate brim with a taller Limewash crown; "tall": today's hat with the
+    brim at 0.48 and a taller Slate crown; "concrete": the shape of today's hat in Concrete, a light warm grey."""
+    m = glb.Mesh()
+    face(m)
+    m.add_sphere((0, 2.24, -0.08), 0.37, HAIR, rings=2, segments=8, squash=0.7)
+    if kind == "dark":
+        m.add_frustum((0, 2.38, 0), 0.56, 0.45, 0.07, "Wet mudflat", segments=12)
+        m.add_frustum((0, 2.365, 0), 0.55, 0.55, 0.015, "Packed earth", segments=12, cap_top=False)
+        m.add_sphere((0, 2.49, 0), 0.31, "Wet mudflat", rings=2, segments=10, squash=0.8)
+        m.add_frustum((0, 2.44, 0), 0.335, 0.325, 0.08, "Limewash", segments=10, cap_top=False)   # the band
+    elif kind == "limecrown":
+        m.add_frustum((0, 2.38, 0), 0.56, 0.45, 0.07, "Slate roof", segments=12)
+        m.add_frustum((0, 2.365, 0), 0.55, 0.55, 0.015, "Packed earth", segments=12, cap_top=False)
+        m.add_frustum((0, 2.44, 0), 0.31, 0.27, 0.2, "Limewash", segments=10)                     # tall crown
+        m.add_sphere((0, 2.64, 0), 0.27, "Limewash", rings=2, segments=10, squash=0.35)
+    elif kind == "tall":
+        m.add_frustum((0, 2.38, 0), 0.48, 0.4, 0.07, "Slate roof", segments=12)
+        m.add_frustum((0, 2.365, 0), 0.47, 0.47, 0.015, "Packed earth", segments=12, cap_top=False)
+        m.add_frustum((0, 2.44, 0), 0.31, 0.27, 0.22, "Slate roof", segments=10)
+        m.add_sphere((0, 2.66, 0), 0.27, "Slate roof", rings=2, segments=10, squash=0.35)
+    else:  # concrete
+        m.add_frustum((0, 2.38, 0), 0.56, 0.45, 0.07, "Concrete", segments=12)
+        m.add_frustum((0, 2.365, 0), 0.55, 0.55, 0.015, "Packed earth", segments=12, cap_top=False)
+        m.add_sphere((0, 2.47, 0), 0.31, "Concrete", rings=2, segments=10, squash=0.75)
+    return m
+
+
 def cape():
     """Round 3: the fleece cape alone, as a body piece (node "cape", the body's frame), to go with the felt hat."""
     m = glb.Mesh()
@@ -133,7 +164,10 @@ def write(name, mesh, budget, used, node="head"):
 
 U = "Villagers, trades of the second age (n7 step 3, board docs/plans/n7/mockup/hats-trades2.png): "
 write("villager-head-fleece", head_fleece(), 260, U + "shepherd candidate A, a Limewash fleece hood and mantle (dropped: white is the miller's)")
-write("villager-head-felthat", head_felthat(), 260, U + "the shepherd's Slate roof felt hat, no band (chosen, round 3)")
+write("villager-head-felthat", head_felthat(), 260, U + "the shepherd's Slate roof felt hat, no band (chosen in round 3; replaced by felthat-concrete after the game review, kept for the board)")
+for k, what in (("dark", "a Wet mudflat felt hat with a Limewash band"), ("limecrown", "the Slate brim with a taller Limewash crown"),
+                ("tall", "brim 0.48 and a taller Slate crown"), ("concrete", "today's hat in Concrete")):
+    write(f"villager-head-felthat-{k}", head_felthat_candidate(k), 280, U + f"shepherd candidate (game review item 4, board docs/plans/n7/mockup/hats-shepherd.png): {what}" + (" (chosen: the shepherd's hat in the game)" if k == "concrete" else " (dropped; kept for the board)"))
 write("villager-head-felthat-band", head_felthat("Mud"), 260, U + "shepherd variant, the felt hat with a Mud band (dropped; kept for the board)")
 write("villager-cape", cape(), 140, U + "shepherd variant, the fleece cape as a body piece (dropped; kept for the board)", node="cape")
 write("villager-head-stocking", head_stocking(), 240, U + "the weaver's Meadow stocking cap with a Limewash tassel (chosen)")

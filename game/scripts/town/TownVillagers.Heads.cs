@@ -6,7 +6,7 @@ namespace TideToll.Game;
 
 /// <summary>
 /// n7 trades (build sheet part 3): a villager wears its trade's headwear (carrier: kerchief, reaper: straw hat, miller:
-/// flat cap and apron; n7 step 3: shepherd: Slate felt hat, weaver: Meadow stocking cap, porter: Deep water fantail hood);
+/// flat cap and apron; n7 step 3: shepherd: Concrete felt hat (the game review, item 4; was Slate), weaver: Meadow stocking cap, porter: Deep water fantail hood);
 /// a Helper (no trade) wears hair only, in one of three dark tones by its number. Heads and the apron
 /// are their own MultiMeshes, never the tunic shader's. A change of trade is a small puff: the old head shrinks into the
 /// neck and the new one grows out of it over <see cref="HeadSwapSeconds"/>, never in one frame.
@@ -19,7 +19,7 @@ public partial class TownVillagers
     {
         "villager-head-helper-mud", "villager-head-helper-earth", "villager-head-helper-soot",
         "villager-head-kerchief", "villager-head-strawhat", "villager-head-cap",
-        "villager-head-felthat", "villager-head-stocking", "villager-head-fantail",
+        "villager-head-felthat-concrete", "villager-head-stocking", "villager-head-fantail",
     };
     public const int HeadKinds = 9, HelperHeads = 3, MillerHead = 5;
     /// <summary>Fix round trial (review: the kerchief and the cap carry less than the straw hat at the play view): the

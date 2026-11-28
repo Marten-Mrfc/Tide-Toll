@@ -2,7 +2,7 @@
 # n7 step 3 (the second age's trades, docs/plans/n7/trades2-build-sheet.md): three icons in the family of
 # icons-trades.py (48 x 48 shown at 24 or 19, one Ink line 3 wide with round ends, one flat palette colour plus Paper,
 # no letters). Each is its trade's headwear on a head seen from the front, three-quarter, as on the figure:
-#   trade-wool:  the shepherd: a Slate roof felt hat, the brim narrower than the reaper's straw hat (round 3)
+#   trade-wool:  the shepherd: a Concrete felt hat (the game review, item 4; was Slate roof), the brim narrower than the reaper's straw hat
 #   trade-cloth: the weaver: a Meadow stocking cap, its tail falling to one side, a Paper tassel
 #   trade-boat:  the porter: a Deep water fantail hood, the flap falling behind to the shoulder (round 3)
 import sys
@@ -24,7 +24,7 @@ def shoulders(f="c"):
 
 def icons():
     return [
-        Icon("trade-wool", "slate", "the shepherd: a grey felt hat, its brim narrower than the reaper's").add(
+        Icon("trade-wool", "stone", "the shepherd: a light grey (Concrete) felt hat, its brim narrower than the reaper's").add(
             shoulders("packed"),
             circle(24, 29, 9, "p"), dot(28, 31, 1.3),
             path("M16.5 21 Q16 11 24 11 Q32 11 31.5 21Z", "c"),                       # round crown
