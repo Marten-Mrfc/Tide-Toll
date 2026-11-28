@@ -44,7 +44,8 @@ public partial class TownVillagers
     private readonly float[] _headSwap = new float[Capacity], _headScale = new float[Capacity];
 
     /// <summary>The head drawn for villager i now (tests), its scale now (1 at rest), and the largest change of any head's
-    /// scale in the last frame (tests: never a jump).</summary>
+    /// scale in the last frame among figures drawn on from the frame before (tests: never a jump; step 3: a figure placed
+    /// afresh after a fast-forward is left out, its head snaps with its whole figure).</summary>
     public int HeadShown(int i) => _headShown[i];
     public float HeadScale(int i) => _headScale[i];
     public float MaxHeadStep { get; private set; }
@@ -111,7 +112,8 @@ public partial class TownVillagers
                 s = u * u * (3f - 2f * u);
             }
         }
-        MaxHeadStep = Math.Max(MaxHeadStep, Math.Abs(s - _headScale[i]));
+        // A fast-forward (the figure placed afresh, as every figure is then) snaps by design: not a head's change.
+        if (!fresh) MaxHeadStep = Math.Max(MaxHeadStep, Math.Abs(s - _headScale[i]));
         _headScale[i] = s;
         int k = _headShown[i];
         float ws = k == HelperHeads || k == MillerHead ? WearScale : 1f;   // the kerchief and the cap (a trial: 1 = as modelled)

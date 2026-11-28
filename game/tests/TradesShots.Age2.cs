@@ -53,8 +53,8 @@ public partial class TradesShots
         string mix = Mix();
         Save2("t2-card-whole", Shot());
         Column2("t2-card");
-        // The porters' line hovered: the band, its members ringed on the map; then the line's tooltip.
-        var line = hud.TradeLineRect(Trade.Boat);
+        // A new trade's line hovered: the band, its members ringed on the map; then the line's tooltip.
+        var line = hud.TradeLineRect(Trade.Cloth);   // the weavers' line (the second age's largest new trade)
         Point(line.Position + new Vector2(UiKit.U(hud.UiScale, 12), line.Size.Y / 2));
         await Frames(8);
         Save2("t2-hover-whole", Shot());
@@ -68,7 +68,7 @@ public partial class TradesShots
         await Frames(30);
         Check(hud.SelectedVillager == who, $"selected (got {hud.SelectedVillager})");
         Column2("t2-villager");
-        Point(hud.TradeCapRect(Trade.Wool).GetCenter());
+        Point(hud.TradeCapRect(Trade.Cloth).GetCenter());
         await Frames(26);
         Column2("t2-cap-tip", 2);
         hud.Select(-1);
@@ -127,21 +127,39 @@ public partial class TradesShots
             if (t.Villager(i).Trade == Trade.Boat) porters++;
         }
         GD.Print($"TRADES SHOTS street {moment}: carriers {carriers}, porters {porters} within 8 cells of the middle");
-        // A carrier and a porter at true size, each the one nearest the street's middle, cropped and drawn 3 x (the
-        // pair the asset builder named hardest to tell apart).
-        foreach (var (tr, nm) in new[] { (Trade.Water, "carrier"), (Trade.Boat, "porter") })
+        await PairFrame(moment);
+    }
+
+    /// <summary>One close frame with the carrier and the shepherd in it (the lead: their hats judged in the game; the
+    /// second age keeps about one of each). The town runs on (no frames drawn) until the two stand within 9 cells, at most
+    /// 6 minutes; then the view is put between them at the play zoom and the frame cropped round both, drawn 2 x.</summary>
+    private async Task PairFrame(string moment)
+    {
+        var t = T; var vil = Main.Villagers;
+        int Of(Trade tr) { for (int i = 0; i < t.VillagerCount; i++) if (t.Villager(i).Trade == tr) return i; return -1; }
+        bool Near(Town tw)
         {
-            int best = -1; float bd = float.MaxValue;
-            for (int i = 0; i < Math.Min(n, TownVillagers.Capacity); i++)
-            {
-                if (t.Villager(i).Trade != tr) continue;
-                var sp = vil.ScreenOf(Main.Rig, i);
-                if (!GetViewport().GetVisibleRect().Grow(-80).HasPoint(sp) || Main.Hud.OverInterface(sp)) continue;
-                float d = vil.FeetLocal(i).DistanceTo(at);
-                if (d < bd) { bd = d; best = i; }
-            }
-            if (best >= 0) Crop2($"t2-street-{moment}-{nm}", vil.ScreenOf(Main.Rig, best), 160, 90, 3);
+            int c = -1, sh = -1;
+            for (int i = 0; i < tw.VillagerCount; i++) { var tr = tw.Villager(i).Trade; if (tr == Trade.Water && c < 0) c = i; if (tr == Trade.Wool && sh < 0) sh = i; }
+            if (c < 0 || sh < 0) return false;
+            var a = tw.Villager(c); var b = tw.Villager(sh);
+            return (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) < 81;
         }
+        if (!Near(t)) Main.Driver.RunBot(new TownBot(BotKind.Payback, 1), Near, 6 * 60 * TownRules.TickHz);
+        int ci = Of(Trade.Water), si = Of(Trade.Wool);
+        GD.Print($"TRADES SHOTS pair {moment}: carrier {ci}, shepherd {si}, near {Near(t)}");
+        if (ci < 0 || si < 0) return;
+        Main.Driver.SetPaused(false);
+        await Frames(4);
+        Main.Driver.SetPaused(true);
+        await Frames(30);   // the drawing catches up with the jump
+        var mid = (vil.FeetLocal(ci) + vil.FeetLocal(si)) / 2f;
+        Main.Rig.LookAt(mid, 46f, instant: true);
+        await Frames(10);
+        Vector2 a = vil.ScreenOf(Main.Rig, ci), b = vil.ScreenOf(Main.Rig, si);
+        var c = (a + b) / 2f;
+        int w = (int)Math.Max(480, Math.Abs(a.X - b.X) + 160), h = (int)Math.Max(270, Math.Abs(a.Y - b.Y) + 120);
+        Crop2($"t2-street-{moment}-pair", c, w, h, w <= 640 ? 2 : 1);
     }
 
     private void Column2(string name, int scale = 1)
