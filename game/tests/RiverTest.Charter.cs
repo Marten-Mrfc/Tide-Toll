@@ -21,8 +21,9 @@ public partial class RiverTest
     {
         var h = Main.Hud;
         h.Large(TownHud.CharterBannerHead, "The town is granted its charter. Ring in the next age when you are ready.", TownHud.PrioMoment, TownHud.BannerLongStay, "");
-        h.Large(TownHud.CharterBannerHead, "The town is granted its charter. Ring in the next age when you are ready.", TownHud.PrioMoment, TownHud.BannerLongStay, "");
         await Until(() => h.LargeQueue.Now == MessageQueue.Phase.Hold && h.BannerText.StartsWith(TownHud.CharterBannerHead), 900, "the charter's banner showing");
+        // A second one waiting behind it (the queue never holds the same text twice, so its words differ a little).
+        h.Large(TownHud.CharterBannerHead, "The town is granted its charter: ring in the next age when you are ready.", TownHud.PrioMoment, TownHud.BannerLongStay, "");
         Check(h.LargeQueue.Waiting >= 1, "a second charter banner waits");
     }
 
