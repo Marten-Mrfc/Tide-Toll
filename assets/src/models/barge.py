@@ -4,7 +4,7 @@
 # 1.0 cells of 2 m; TownRulesRiver.BoatLength / BoatHalfBeam) is the model at scale 1: two pass a quay in 3 cells of
 # water. Gunwale 0.8 m above the water; y = 0 is the waterline, the flat bottom 0.35 m below it. (Was a bluff 12 m by
 # 4.4 m Dutch barge drawn 1.5x life size.) Same palette, fewer small parts (the ink line
-# over a smaller model: game-ink's ceiling): Packed earth sides with a Brick top strake, an open hold amidships inside a low Brick coaming, a low
+# over a smaller model: game-ink's ceiling): Packed earth sides with a Brick top strake, an open hold amidships inside a painted Brick coaming band, a low
 # limewashed deckhouse aft, a rudder (no leeboards, tiller or pennant: their
 # outlines doubled the ink).
 # Two nodes, so the game can animate and load it:
@@ -31,12 +31,13 @@ def hull_node():
     hull(m, HALF, GUN, KEEL, 0.82, 0.9, dict(side=HULL, bottom=DARK, band=BAND, deck=DECKC), inner=(0.88, 0.96),
          deck=DECK, dz_keel=-0.05)
     # hold amidships: dark floor patch, flush (cargo sits on the floor at DECK), and round it a low coaming
-    # (n6 round 10, review r9 item 10: so the empty barge reads as a carrier with a hold, not a long skiff)
+    # (n6 round 10, review r9 item 10: so the empty barge reads as a carrier with a hold, not a long skiff; painted 1 cm proud,
+    # not built up: a raised coaming put game-ink's barge at 0.368 of its 0.32)
     m.add_box((0, DECK, 0.0), (1.2, 0.02, 2.9), DARK, bottom=False)
     for z in (-1.5, 1.5):
-        m.add_box((0, DECK, z), (1.34, 0.14, 0.12), BAND, bottom=False)
+        m.add_box((0, DECK, z), (1.34, 0.01, 0.14), BAND, bottom=False)
     for x in (-0.64, 0.64):
-        m.add_box((x, DECK, 0.0), (0.1, 0.14, 2.9), BAND, bottom=False)
+        m.add_box((x, DECK, 0.0), (0.12, 0.01, 2.9), BAND, bottom=False)
     # deckhouse aft: limewashed walls, a door facing forward, a low roof (two shallow slopes)
     m.add_box((0, DECK, -2.35), (1.2, 0.6, 1.0), "Limewash", bottom=False)
     m.add_gable((0, DECK + 0.6, -2.35), 1.05, 1.4, 0.22, "Slate roof", gable="Limewash", ridge_axis="z")
