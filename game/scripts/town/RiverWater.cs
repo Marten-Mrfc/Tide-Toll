@@ -12,7 +12,7 @@ namespace TideToll.Game;
 /// <item><b>the harbour</b> (a factor 0..1): from <see cref="HarbourAbove"/> rows above the landing stretch to as many
 /// below its end (the berths, the drawbridge's passage, post 0, the pool) the water never dries: it stays to the
 /// banks' own edge as at high water, eased into the river's low-water drawing over <see cref="HarbourEase"/> rows at
-/// each end; the ford's rows keep their own low-water look (the factor eases to 0 there);</item>
+/// each end (the ford's row included where it falls inside: the boats come first);</item>
 /// <item><b>the fairway</b>: the mover's line of each kind (Town.LineAt); at any tide water is drawn at least
 /// <see cref="FairHalf"/> each side of it, so a boat on its way is always on water.</item>
 /// </list>
@@ -44,9 +44,10 @@ public sealed class RiverWater
             double r = y + 0.5;
             double h = Math.Clamp(Math.Min(r - (top - HarbourEase), (bottom + HarbourEase) - r) / HarbourEase, 0, 1);
             // (the ford keeps its own low-water look: the harbour eases out over three rows to its row)
-            double f = Math.Clamp((Math.Abs(r - (rp.FordRow + 0.5)) - 0.5) / 3.0, 0, 1);
-            if (h > 0 && f < 1) FordRowsInHarbour++;
-            Harbour[y] = (float)(h * f);
+            // (n6 round 10, after game-boats seed 1: the ford's own low-water look is not kept inside the harbour: on seed 1
+            // post 0 lies beside the ford and a waiting boat lay on its flat; the ford's shallows still draw over the water)
+            if (h > 0 && Math.Abs(r - (rp.FordRow + 0.5)) < 0.5) FordRowsInHarbour++;
+            Harbour[y] = (float)h;
             LineB[y] = (float)(Town.LineAt(rp, 1, r) * Cell);
             LineR[y] = (float)(Town.LineAt(rp, 0, r) * Cell);
         }
