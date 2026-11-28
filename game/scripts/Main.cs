@@ -131,6 +131,7 @@ public partial class Main : Node3D
             BookSize = BookBuilder.CoverSize, LeftDragPans = true, MinSize = 36f,
         };
         AddChild(Rig);
+        Villagers.Rig = Rig;   // n7 step 3: the trade rings are sized on screen
         // One continuous zoom (round 2): from close on the town (tilted) out to the whole open book (straight down).
         Rig.TiltFlatSize = Rig.MapViewSize * 0.97f;
         // Round 4: about 50 degrees at the closest view, and the tilt changes from the first wheel notch.

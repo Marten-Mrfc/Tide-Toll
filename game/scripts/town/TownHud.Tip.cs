@@ -19,6 +19,8 @@ public partial class TownHud
 {
     public const float TipDelay = 0.25f, TipFadeIn = 0.12f, TipRefresh = 0.5f;
     private PanelContainer _tip = null!;
+    /// <summary>The tooltip's drawing layer above the rest of the interface (all at 0).</summary>
+    public const int TipZ = 100;
     private RichTextLabel _tipLabel = null!;
     private string _tipText = "";
     /// <summary>Stands for the coin sign in a tooltip's text.</summary>
@@ -32,11 +34,29 @@ public partial class TownHud
     public Control? TipOwner => _tip.Visible ? _tipOwner : null;
     public string TipText => _tip.Visible ? _tipText : "";
     public Rect2 TipShownRect => _tip.Visible ? _tip.GetGlobalRect() : new Rect2();
+    /// <summary>The tooltip is drawn above everything else in the interface and its paper is opaque (tests).</summary>
+    public bool TipIsTopLayer
+    {
+        get
+        {
+            if (_tip.GetThemeStylebox("panel") is StyleBoxFlat b && b.BgColor.A < 1f) return false;
+            foreach (var n in _root.GetChildren())
+                if (n is CanvasItem c && c != _tip && c.Visible && (c.ZIndex > _tip.ZIndex || (c.ZIndex == _tip.ZIndex && c.GetIndex() > _tip.GetIndex()))) return false;
+            return true;
+        }
+    }
 
     private void BuildTip()
     {
         _tip = new PanelContainer { Name = "Tooltip", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        _tip.AddThemeStyleboxOverride("panel", UiKit.CardBox(_s, UiKit.CardKind.Card, 0));
+        // Review of step 3, item 10: the tooltip is the top layer: opaque paper (the card's 96 percent let the hint line's
+        // words show through) and drawn above every other part of the interface (ZIndex), whatever was built after it.
+        var cardBox = UiKit.CardBox(_s, UiKit.CardKind.Card, 0);
+        var tipBox = (StyleBox)cardBox.Duplicate();
+        if (tipBox is StyleBoxFlat tf) tf.BgColor = new Color(tf.BgColor, 1f);
+        if (cardBox.HasMeta("ui_card")) tipBox.SetMeta("ui_card", cardBox.GetMeta("ui_card"));
+        _tip.AddThemeStyleboxOverride("panel", tipBox);
+        _tip.ZIndex = TipZ;
         var holder = new Control { Name = "Box", MouseFilter = Control.MouseFilterEnum.Ignore };
         _tip.AddChild(holder);
         _tipLabel = new RichTextLabel

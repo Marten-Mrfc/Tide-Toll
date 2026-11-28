@@ -79,6 +79,11 @@ public partial class TownHud
         _barBack.Size = new Vector2(inner, UiKit.U(s, 8));
         _purse.AddChild(_barBack);
         _next = At(_purse, UiKit.Fixed(s, UiKit.Caption, UiKit.UiFont, UiKit.Muted), "Next", pad, 90, inner, 20);
+        // Review of n7 step 3 (game-layout rule 3-clip): the label as tall as its text needs (Godot would grow it downward
+        // past the purse's foot, where the section clips it at 720), standing that much higher.
+        float nextH = Math.Max(UiKit.U(s, 20), _next.GetMinimumSize().Y);
+        _next.Size = new Vector2(inner, nextH);
+        _next.Position = new Vector2(pad, Math.Min(UiKit.U(s, 90), _purse.Size.Y - nextH));
 
         _noteLabel = UiKit.Fixed(s, UiKit.Caption);
         _noteLabel.Name = "Note";

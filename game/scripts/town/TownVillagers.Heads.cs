@@ -6,19 +6,22 @@ namespace TideToll.Game;
 
 /// <summary>
 /// n7 trades (build sheet part 3): a villager wears its trade's headwear (carrier: kerchief, reaper: straw hat, miller:
-/// flat cap and apron); a Helper (no trade) wears hair only, in one of three dark tones by its number. Heads and the apron
+/// flat cap and apron; n7 step 3: shepherd: Concrete felt hat (the game review, item 4; was Slate), weaver: Meadow stocking cap, porter: Deep water fantail hood);
+/// a Helper (no trade) wears hair only, in one of three dark tones by its number. Heads and the apron
 /// are their own MultiMeshes, never the tunic shader's. A change of trade is a small puff: the old head shrinks into the
 /// neck and the new one grows out of it over <see cref="HeadSwapSeconds"/>, never in one frame.
 /// </summary>
 public partial class TownVillagers
 {
-    /// <summary>The six heads: the Helpers' hair (mud, earth, soot), then the kerchief, the straw hat, the miller's cap.</summary>
+    /// <summary>The nine heads: the Helpers' hair (mud, earth, soot), then by trade the kerchief, the straw hat, the
+    /// miller's cap, the shepherd's felt hat, the weaver's stocking cap, the porter's fantail hood.</summary>
     public static readonly string[] HeadModels =
     {
         "villager-head-helper-mud", "villager-head-helper-earth", "villager-head-helper-soot",
         "villager-head-kerchief", "villager-head-strawhat", "villager-head-cap",
+        "villager-head-felthat-concrete", "villager-head-stocking", "villager-head-fantail",
     };
-    public const int HeadKinds = 6, HelperHeads = 3, MillerHead = 5;
+    public const int HeadKinds = 9, HelperHeads = 3, MillerHead = 5;
     /// <summary>Fix round trial (review: the kerchief and the cap carry less than the straw hat at the play view): the
     /// kerchief's and the cap's drawn size, about the neck. 1 = as modelled.</summary>
     public static float WearScale = 1f;
@@ -27,9 +30,8 @@ public partial class TownVillagers
     /// <summary>Height of the neck in model units (the point the head shrinks into).</summary>
     private const float NeckY = 1.95f, WaistY = 1.2f;
 
-    /// <summary>The head a villager of trade <paramref name="t"/> wears: a Helper's hair tone by its number, else its trade's
-    /// (the second age's trades: a Helper's hair until their headwear is made).</summary>
-    public static int HeadOf(int i, Trade t) => t == Trade.None || (int)t >= Town.FirstAgeTrades ? i % HelperHeads : HelperHeads - 1 + (int)t;
+    /// <summary>The head a villager of trade <paramref name="t"/> wears: a Helper's hair tone by its number, else its trade's.</summary>
+    public static int HeadOf(int i, Trade t) => t == Trade.None || (int)t >= Town.TradeCount ? i % HelperHeads : HelperHeads - 1 + (int)t;
     public static bool IsHelperHead(int k) => k >= 0 && k < HelperHeads;
 
     private readonly MultiMeshInstance3D?[] _headKinds = new MultiMeshInstance3D?[HeadKinds];
@@ -41,11 +43,13 @@ public partial class TownVillagers
     private readonly bool[] _headFresh = new bool[Capacity];
     private readonly float[] _headSwap = new float[Capacity], _headScale = new float[Capacity];
 
-    /// <summary>The head drawn for villager i now (tests), its scale now (1 at rest), and the largest change of any head's
-    /// scale in the last frame (tests: never a jump).</summary>
+    /// <summary>The head drawn for villager i now (tests), its scale now (1 at rest), the largest change of any head's
+    /// scale in the last frame (tests: never a jump), and how many figures drawn before were placed afresh in the last
+    /// frame (a fast-forward: every figure and its head snap; tests allow it only right after their own fast-forwards).</summary>
     public int HeadShown(int i) => _headShown[i];
     public float HeadScale(int i) => _headScale[i];
     public float MaxHeadStep { get; private set; }
+    public int PlacedAfresh { get; private set; }
     /// <summary>Heads drawn last frame per kind (tests).</summary>
     public int HeadsDrawn(int kind) => _headCount[kind];
     public int ApronsDrawn => _apronCount;
@@ -82,12 +86,13 @@ public partial class TownVillagers
         Array.Fill(_headScale, 1f);
     }
 
-    private void BeginHeads() { Array.Clear(_headCount); _apronCount = 0; MaxHeadStep = 0f; }
+    private void BeginHeads() { Array.Clear(_headCount); _apronCount = 0; MaxHeadStep = 0f; PlacedAfresh = 0; }
 
     /// <summary>Villager i's head and apron this frame, on the body's transform <paramref name="xf"/>.</summary>
     private void DrawHead(int i, Trade trade, bool fresh, in Transform3D xf, float dt)
     {
         int want = HeadOf(i, trade);
+        bool wasDrawn = _headShown[i] >= 0;
         if (fresh || _headShown[i] < 0) { _headShown[i] = (sbyte)want; _headWant[i] = (sbyte)want; _headSwap[i] = 0f; }
         else if (want != _headWant[i])
         {
@@ -109,6 +114,7 @@ public partial class TownVillagers
                 s = u * u * (3f - 2f * u);
             }
         }
+        if (fresh && wasDrawn) PlacedAfresh++;
         MaxHeadStep = Math.Max(MaxHeadStep, Math.Abs(s - _headScale[i]));
         _headScale[i] = s;
         int k = _headShown[i];
