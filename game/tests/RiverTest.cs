@@ -40,7 +40,9 @@ public partial class RiverTest : TownTestBase
         Godot.Key k = Godot.Key.N;
         foreach (var e in InputMap.ActionGetEvents("tt_next_age")) if (e is InputEventKey key) { k = key.Keycode != Godot.Key.None ? key.Keycode : key.PhysicalKeycode; break; }
         int purchases0 = (int)T.Purchases;
+        await CharterBannersUp();
         await Key(k);
+        CharterBannerAtRing();
         Check(T.NextAgeRung && T.InRiverAge, "the key rang in the second age");
         Check(Main.Audio.Music.Current == TownMusic.RisingId || Main.Audio.Music.Log.Contains(TownMusic.RisingId) || Main.Audio.Music.Log.Exists(s => s.Contains("Rising")), "Tide and Toll, Rising plays");
         Check(Main.Hud.PageTurning, "the page turns over the town");
@@ -53,6 +55,7 @@ public partial class RiverTest : TownTestBase
         await Click(Main.Hud.AgePageClose.GetGlobalRect().GetCenter());
         Check(!Main.Hud.AgePageOpen, "the page closes by a click");
         Check(T.Level == 17 && Main.River.PlotDrawn(0), "the landing is drawn at level 17");
+        await NoCharterBannerAgain();
         Check(Main.Hud.TideVisible, "the tide dial shows");
         Check(Main.Extent.Size.X > 0, "the view follows");
         await Frames(30);

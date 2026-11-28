@@ -5,25 +5,28 @@ using TideToll.Sim.Town;
 namespace TideToll.Game;
 
 /// <summary>
-/// n7 trades (docs/plans/n7/trades-build-sheet.md part 2): the Trades card in the Person zone, 156 high, shown from the
-/// first field on while no villager's card is open (the two cards crossfade in the one rectangle over 0.2 s). Heading
-/// "Trades" with the quiet switch "Town fills trades" at the right; one line of 28 per open trade (Carriers, Reapers,
-/// Millers) and the Helpers last: icon 24, name, the stepper (minus, the count in a fixed cell, plus; pills 32 x 24
-/// drawn, hit areas 40 x 28). A count the town decides is muted and regular, one you set is ink and bold. The Helpers'
-/// line has no stepper: the caption "work where it pays best" stands in its place. Hovering a line rings its members on
-/// the map. A click acts on what was shown 0.3 s ago (as the shop's rows do). Text only when what it says changes.
-/// Pills and tooltips: TownHud.TradesParts.cs; the villager's Trade caps: TownHud.PeopleTrade.cs.
+/// n7 trades (docs/plans/n7/trades-build-sheet.md part 2; step 3, trades2-build-sheet.md "The interface"): the Trades card
+/// in the Person zone, shown from the first field on while no villager's card is open (the two cards crossfade in the one
+/// rectangle over 0.2 s). Heading "Trades" with the quiet switch "Town fills trades" at the right. Two forms
+/// (TownHud.TradesForm.cs): full, one line of 28 per open trade (up to six) and the Helpers last, the card as tall as its
+/// lines and growing downward as trades open; compact where the full card does not fit its room (two columns of cells:
+/// icon, count, pills). Each line or cell: icon 24, name (full only), the stepper (minus, the count in a fixed cell, plus;
+/// pills 32 x 24 drawn, hit areas 40 x 28). A count the town decides is muted and regular, one you set is ink and bold.
+/// The Helpers have no stepper (in the full form the caption "work where it pays best" stands in its place). Hovering a
+/// line rings its members on the map. A click acts on what was shown 0.3 s ago (as the shop's rows do). Text only when
+/// what it says changes. Pills and tooltips: TownHud.TradesParts.cs; the villager's Trade caps: TownHud.PeopleTrade.cs.
 /// </summary>
 public partial class TownHud
 {
-    public const float TradesCardH = 156, TradeLineH = 28, TradeLineTop = 40, TradesFadeSeconds = 0.2f;
-    public const float StepPillW = 32, StepPillH = 24, StepHitW = 40, StepHitH = 28, CountCellW = 28;
+    /// <summary>The card's height with the first age's four lines (the least height of both cards).</summary>
+    public const float TradesCardH = HudZones.PersonH, TradeLineH = HudZones.TradesRowH, TradeLineTop = HudZones.TradesTop, TradesFadeSeconds = 0.2f;
+    public const float StepPillW = 32, StepPillH = 24, StepHitW = 40, StepHitH = 28, CountCellW = 32, CompactCountW = 28;
     /// <summary>A click acts on the state shown this long ago when the state has just changed.</summary>
     public const float TradesClickLag = 0.3f;
-    /// <summary>The lines in display order: the open trades, the Helpers last.</summary>
-    public static readonly Trade[] TradeOrder = { Trade.Water, Trade.Grain, Trade.Flour, Trade.None };
-    // By (int)Trade. The second age's three (Shepherds, Weavers, Porters) are named here so nothing indexes past the end;
-    // their lines, icons and figures come with the second age's interface.
+    /// <summary>The lines in display order: the open trades (the first age's, then the second's), the Helpers last.</summary>
+    public static readonly Trade[] TradeOrder = { Trade.Water, Trade.Grain, Trade.Flour, Trade.Wool, Trade.Cloth, Trade.Boat, Trade.None };
+    public const int TradeLines = 7;
+    // By (int)Trade.
     public static readonly string[] TradeNames = { "Helpers", "Carriers", "Reapers", "Millers", "Shepherds", "Weavers", "Porters" };
     public static readonly string[] TradeFullNames = { "Helpers", "Water carriers", "Reapers", "Millers", "Shepherds", "Weavers", "Porters" };
     public static readonly string[] TradeOne = { "helper", "carrier", "reaper", "miller", "shepherd", "weaver", "porter" };
@@ -35,7 +38,7 @@ public partial class TownHud
     private Button _tSwitch = null!;
     private Panel _tSwitchBox = null!;
     private TradeMark _tCheck = null!;
-    private readonly TradeLine[] _tLines = new TradeLine[4];
+    private readonly TradeLine[] _tLines = new TradeLine[TradeLines];
     private readonly MessageFader _tradesF = new(TradesFadeSeconds);
     private float _checkA = 1f;
     private int _tradesSig = int.MinValue;
@@ -59,7 +62,7 @@ public partial class TownHud
     public Rect2 TradesSwitchRect => _tSwitch.GetGlobalRect();
     public bool TradesSwitchOn => _tCheck.Visible && _checkA > 0.5f;
     /// <summary>The Helpers' caption while it shows ("" when dropped for want of room).</summary>
-    public string HelpersCaptionShown => _tLines[3] != null && _tLines[3].Caption.Visible ? _tLines[3].Caption.Text : "";
+    public string HelpersCaptionShown => LineOf(Trade.None) is { } l && l.Caption.Visible ? l.Caption.Text : "";
 
     private TradeLine? LineOf(Trade t)
     {
@@ -75,7 +78,7 @@ public partial class TownHud
         _trades = new Panel { Name = "Trades", MouseFilter = Control.MouseFilterEnum.Stop, Visible = false };
         _trades.AddThemeStyleboxOverride("panel", UiKit.CardBox(s));
         _trades.Position = z.Person.Position;
-        _trades.Size = new Vector2(w, UiKit.U(s, TradesCardH));
+        _trades.Size = new Vector2(w, z.TradesCardPx(TradesOpenNow(_drv.Town), false));
         _root.AddChild(_trades);
         _tHead = UiKit.Fixed(s, UiKit.Title, UiKit.Serif, UiKit.Ink);
         _tHead.Name = "Heading"; _tHead.Text = "Trades";
@@ -103,7 +106,7 @@ public partial class TownHud
         _tCheck.Size = _tSwitchBox.Size; _tSwitchBox.AddChild(_tCheck);
         _tSwitch.Pressed += () => { if (_tradesF.On) _drv.Town.SetTownFillsTrades(!_drv.Town.TownFillsTrades); };
         _trades.AddChild(_tSwitch);
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < TradeLines; k++)
         {
             var l = new TradeLine(this, TradeOrder[k], s, w, pad);
             _tLines[k] = l;
@@ -113,34 +116,7 @@ public partial class TownHud
         _checkA = _drv.Town.TownFillsTrades ? 1f : 0f;
         _tradesSig = int.MinValue;
         _tradesBuilt = true;
-        TradesLayout(_drv.Town, true);
-    }
-
-    /// <summary>The lines' places: open trades from the top, the Helpers last; a line that opens fades in and the Helpers
-    /// slide down to make room (over 0.2 s, never in one frame).</summary>
-    private void TradesLayout(Town t, bool snap, float dt = 0f)
-    {
-        int slot = 0;
-        foreach (var l in _tLines)
-        {
-            bool open = l.Trade == Trade.None || t.TradeOpen(l.Trade);
-            l.Open = open;
-            if (!open) continue;
-            float want = UiKit.U(_s, TradeLineTop + TradeLineH * slot++);
-            if (snap || l.Y < 0) { l.Y = want; l.A = 1f; }
-            float step = UiKit.U(_s, TradeLineH) * dt / TradesFadeSeconds;
-            l.Y = Math.Abs(want - l.Y) <= step ? want : l.Y + Math.Sign(want - l.Y) * step;
-        }
-        foreach (var l in _tLines)
-        {
-            l.A = l.Open ? Math.Min(1f, l.A + dt / TradesFadeSeconds) : 0f;
-            if (snap && l.Open) l.A = 1f;
-            bool vis = l.Open && l.A > 0.001f;
-            if (l.Row.Visible != vis) l.Row.Visible = vis;
-            if (!vis) continue;
-            if (l.Row.Position.Y != MathF.Round(l.Y)) l.Row.Position = new Vector2(l.Row.Position.X, MathF.Round(l.Y));
-            l.Row.Modulate = new Color(1, 1, 1, l.A);
-        }
+        BuildTradesForm();
     }
 
     private void TradesFrame(float dt)
@@ -158,13 +134,13 @@ public partial class TownHud
         if (show && _tradesF.On && PickingOnForCards)
         {
             var p = _root.GetGlobalMousePosition();
-            foreach (var l in _tLines) if (l.Row.Visible && l.A > 0.5f && l.Row.GetGlobalRect().HasPoint(p)) hov = (int)l.Trade;
+            foreach (var l in _tLines) if (l.Row.Visible && l.A * _formA > 0.5f && l.Row.GetGlobalRect().HasPoint(p)) hov = (int)l.Trade;
         }
         TradeHovered = hov;
         _main.Villagers.HoverTrade = hov;
+        TradesFormFrame(t, dt);
         if (!show) return;
         _trades.Modulate = new Color(1, 1, 1, a);
-        TradesLayout(t, false, dt);
         bool on = t.TownFillsTrades;
         _checkA = Math.Clamp(_checkA + (on ? dt : -dt) / 0.15f, 0f, 1f);
         bool cv = _checkA > 0.001f;

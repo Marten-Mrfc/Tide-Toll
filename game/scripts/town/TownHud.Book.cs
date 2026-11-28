@@ -227,6 +227,7 @@ public partial class TownHud
             if (!t.RingNextAge()) return;
             _main.Audio.NextAgeRung();
             _main.Buildings.Peal(6f);
+            _large.DropWaiting(KindCharter);   // the charter's banner leaves (stale) and does not come back
             Large(AgeBannerHead, "The town turns to the river: a landing, boats and crossings.", PrioMoment, BannerStay, "");
             FocusBellGreen();
             RiverRung();

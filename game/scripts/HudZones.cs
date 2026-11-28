@@ -17,8 +17,10 @@ public readonly struct HudZones
     public const float BannerH = 96, ChoiceMaxH = 200, LineH = 40, TipW = 296, MessageMaxW = 560;
     public const float MiddleTop = 120, MiddleBottomGap = 64;
     /// <summary>n7: the villager's card, docked in the left column under the ledger; n7 trades: the Trades card shares
-    /// the zone (both 156 high, crossfading).</summary>
+    /// the zone (crossfading). Step 3: the zone's least height; the card is as tall as its form (TradesCard).</summary>
     public const float PersonH = 156;
+    /// <summary>The bell and the tide stand this far above the canvas's foot (their top edge).</summary>
+    public const float TimersFromBottom = 64;
 
     public readonly Vector2 Canvas;
     public readonly float S;
@@ -46,9 +48,23 @@ public readonly struct HudZones
     /// <summary>n7 (villagers as people): the card of the villager clicked on, under the ledger, the ledger's width.</summary>
     public Rect2 Person => FromLeft(Margin, Margin + LedgerH + Gap, RailUnits, PersonH);
 
+    // n7 step 3 (trades2-build-sheet.md "The interface"): the Trades card's two forms. Full: a heading of 40, a line of 28
+    // per open trade and the Helpers, 4 below; compact: two columns of cells, rows of 28. Never under PersonH (the
+    // villager's card takes the same height and needs it).
+    public const float TradesTop = 40, TradesRowH = 28, TradesFoot = 4;
+    public static float TradesFullUnits(int lines) => Math.Max(PersonH, TradesTop + TradesRowH * lines + TradesFoot);
+    public static float TradesCompactUnits(int lines) => Math.Max(PersonH, TradesTop + TradesRowH * ((lines + 1) / 2) + TradesFoot);
+    /// <summary>The card's room in the left column: from the Person zone's top to a gap above the bell and the tide.</summary>
+    public float PersonRoomPx => Canvas.Y - P(TimersFromBottom) - P(Gap) - Person.Position.Y;
+    /// <summary>Whether the full card of <paramref name="lines"/> lines (the Helpers' included) does not fit its room.</summary>
+    public bool TradesCompact(int lines) => P(TradesFullUnits(lines)) > PersonRoomPx;
+    public int TradesCardPx(int lines, bool compact) => P(compact ? TradesCompactUnits(lines) : TradesFullUnits(lines));
+    /// <summary>The Trades card (and the villager's card in its place) with its form chosen for this canvas.</summary>
+    public Rect2 TradesCard(int lines) => new(Person.Position, Person.Size.X, TradesCardPx(lines, TradesCompact(lines)));
+
     // Timers.
-    public Rect2 Bell => FromBottomLeft(Margin, 64, BellW, TimerH);
-    public Rect2 Tide => FromBottomLeft(Margin + BellW + Gap, 64, RailUnits - BellW - Gap, TimerH);
+    public Rect2 Bell => FromBottomLeft(Margin, TimersFromBottom, BellW, TimerH);
+    public Rect2 Tide => FromBottomLeft(Margin + BellW + Gap, TimersFromBottom, RailUnits - BellW - Gap, TimerH);
 
     // Shop: R wide at the right, as tall as its rows, at most H - 104.
     public float ShopMaxHeight => Canvas.Y - P(104);

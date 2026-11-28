@@ -26,7 +26,7 @@ public partial class AssetAudit
         ("cottage-a0", 0.25f), ("cottage-a1", 0.25f), ("cottage-a2", 0.25f), ("cottage-b0", 0.25f), ("cottage-b1", 0.25f),
         ("cottage-b2", 0.25f), ("cottage-c0", 0.25f), ("cottage-c1", 0.25f), ("cottage-c2", 0.25f),
         ("weaver-cottage", 0.25f), ("mill", 0.27f), ("market-stall", 0.32f), ("well", 0.30f),
-        ("street", 0.28f), ("villagers-group", 0.42f),
+        ("street", 0.28f), ("villagers-group", 0.42f), ("villagers-six-trades", 0.42f),
         // n6, the boats and the landing (measured 27 November, ceilings a little above): quay-deck 0.17, quay-crane 0.43
         // (solid jib), quay-treadwheel 0.54 (six treads; still the inkiest), stacks 0.26-0.40, mooring post 0.42,
         // rowboat 0.33, barge 0.27.
@@ -36,6 +36,8 @@ public partial class AssetAudit
     };
 
     private static readonly Trade[] GroupTrades = { Trade.None, Trade.Water, Trade.Grain, Trade.Flour, Trade.None, Trade.Grain };
+    /// <summary>n7 step 3: the game's own heads in all six headwears (same places, turns and loads as villagers-group).</summary>
+    private static readonly Trade[] SixTrades = { Trade.Water, Trade.Grain, Trade.Flour, Trade.Wool, Trade.Cloth, Trade.Boat };
 
     private Node3D InkSubject(string name, float walker)
     {
@@ -47,13 +49,14 @@ public partial class AssetAudit
         if (name == "street") return Street(walker);
         if (name == "villagers-trades-group") return TradesInkGroup(walker);
         if (name == "villagers-trades2-group") return Trades2InkGroup(walker);   // n7 step 3 (AssetAudit.Trades2.cs)   // n7 step 2 mock-up (AssetAudit.Trades.cs)
-        if (name == "villagers-group")
+        if (name == "villagers-group" || name == "villagers-six-trades")
         {
+            var trades = name == "villagers-group" ? GroupTrades : SixTrades;
             var n = new Node3D { Name = "Subject" };
             for (int i = 0; i < 6; i++)
             {
                 // n7 trades: the game's own heads in a mixed group (two Helpers, a carrier, two reapers, a miller with apron).
-                var f = TownVillagers.Figure(i, walker, i % 2 == 0 ? Good.None : (Good)(1 + i % 5), 0, i % 2, trade: GroupTrades[i]);
+                var f = TownVillagers.Figure(i, walker, i % 2 == 0 ? Good.None : (Good)(1 + i % 5), 0, i % 2, trade: trades[i]);
                 f.Position = new Vector3((i % 3 - 1) * 1.6f * walker, 0, (i / 3) * 1.8f * walker);
                 f.Rotation = new Vector3(0, 0.4f * (i - 2), 0);
                 n.AddChild(f);

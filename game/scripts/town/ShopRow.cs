@@ -184,7 +184,11 @@ public sealed partial class ShopRow
         float l2 = Key.Visible ? Math.Max(_nameX, x + capW + U(6)) : _nameX;
         Line2.Position = new Vector2(l2, ky);
         // Addendum C: line 2 ends at least 8 before the pill's left edge.
-        Line2.Size = new Vector2(Line2Width(Button.Size.X, _pillUnits, _s) - (l2 - _nameX), U(18));
+        // Review of n7 step 3 (game-layout rule 3-clip): a label is never shorter than its text (Godot grows it to its
+        // minimum height, downward, past the row's foot where the row clips it at 720): it stands that much higher.
+        float l2h = Math.Max(U(18), Line2.GetMinimumSize().Y);
+        Line2.Size = new Vector2(Line2Width(Button.Size.X, _pillUnits, _s) - (l2 - _nameX), l2h);
+        if (ky + l2h > Button.Size.Y) Line2.Position = new Vector2(l2, Button.Size.Y - l2h);
     }
 
     /// <summary>The step number just after the name, dropped whole if it does not fit. The name is never resized.</summary>

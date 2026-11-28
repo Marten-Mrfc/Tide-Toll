@@ -225,6 +225,9 @@ public partial class TownHud
         var v = t.Boat(best);
         _req.Visible = true;
         _req.Modulate = Colors.White;
+        // Review of n7 step 3, item 1: the town's request card slides 8 down as it fades; a skipper's card that took the
+        // section while it was down kept that offset, and its last line ("Pays ... a unit") stood under the section's foot.
+        if (_req.Position != Vector2.Zero) _req.Position = Vector2.Zero;
         int secs = (int)Math.Ceiling(v.Patience);
         int sig = HashCode.Combine(v.Id, v.Loaded, v.Want, secs, (int)v.Phase, 77);
         if (sig != _reqSig)
