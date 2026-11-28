@@ -6,7 +6,7 @@ namespace TideToll.Game;
 /// <summary>
 /// Night 6, round 5: the drawing decides nothing about traffic. The simulation is the only place where a boat waits
 /// (TownRiverBoats.cs: the landing reach's one right of way, the drawbridge's passage, a boat length behind the boat
-/// ahead); the follower shows its boat, smoothed. The drawbridge's leaf as drawn is the simulation's, between its last
+/// ahead); the boat is drawn where it has it, between its last two ticks. The drawbridge's leaf as drawn is the simulation's, between its last
 /// two ticks.
 /// </summary>
 public partial class RiverBoats

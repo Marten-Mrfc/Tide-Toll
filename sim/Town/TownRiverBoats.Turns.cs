@@ -75,7 +75,9 @@ public sealed partial class Town
             for (int i = 0; i < bs.Length; i++)
             {
                 var b = bs[i];
-                if (b.Phase == BoatPhase.Gone || !WantsStretch(b) || !StackAllows(i)) continue;
+                if (b.Phase == BoatPhase.Gone || !WantsStretch(b)) continue;
+                StackRetarget(i);
+                if (!StackAllows(i)) continue;
                 if (b.Phase == BoatPhase.Leaving) { if (inActive) continue; }
                 else
                 {

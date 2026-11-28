@@ -133,7 +133,7 @@ public partial class RiverLanding
         int i = SlotAt(t, k);
         if (i < 0) return false;
         var f = _boats.Follower(i)!;
-        return f.OutAt < 0 && f.Phase == BoatPhase.Moored && f.Lag < 0.1 && f.Speed < 0.3;
+        return f.Phase == BoatPhase.Moored && f.Speed < 0.3;
     }
 
     private int SlotAt(Town t, int k)

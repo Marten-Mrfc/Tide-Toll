@@ -82,32 +82,49 @@ public sealed partial class Town
     }
 
     /// <summary>The stack's rules for boat i (RiverPlan.Stack): it may go out from the upper berth only when the lower
-    /// is empty, and may take the lower berth only when the upper's boat is not waiting to go out.</summary>
+    /// is empty. A pure test: the retargeting (StackRetarget) is done before it is asked.</summary>
     private bool StackAllows(int i)
     {
         if (!RiverPlan!.Stack) return true;
         var bs = R!.Boats; var b = bs[i];
         PlaceXY(b, 0, out _, out double upperY);
+        if (!(b.Phase == BoatPhase.Leaving && Math.Abs(b.Y - upperY) < 1e-9)) return true;
+        StackSeen(i, out bool lowerUsed, out _);
+        return !lowerUsed;
+    }
+
+    /// <summary>The stack (RiverPlan.Stack): a boat bound for the lower berth while the upper's boat goes out comes to
+    /// post 0 instead, if it is free and the boat is not yet in the landing stretch, and on to the upper berth once that
+    /// boat is out; else it takes the lower berth after all, and the upper boat waits for it to go.</summary>
+    private void StackRetarget(int i)
+    {
+        if (!RiverPlan!.Stack) return;
+        var bs = R!.Boats; var b = bs[i];
+        if (!(b.Phase == BoatPhase.Arriving && b.Berth == 1)) return;
+        StackSeen(i, out _, out bool upperOut);
+        if (!upperOut || InStretch(b)) return;
+        for (int j = 0; j < bs.Length; j++)
+            if (j != i && bs[j].Phase != BoatPhase.Gone && bs[j].Id >= 0 && (bs[j].Berth < 0 && bs[j].WaitSlot == 0 || OnPost(bs[j]))) return;
+        b.Berth = -1; b.WaitSlot = 0;
+    }
+
+    /// <summary>What the stack's rules look at, for boat i: the lower berth used by another (bound for it and off the
+    /// post, lying there, or going out from it and not yet away), and a boat going out from the upper berth.</summary>
+    private void StackSeen(int i, out bool lowerUsed, out bool upperOut)
+    {
+        var bs = R!.Boats; var b = bs[i];
+        PlaceXY(b, 0, out _, out double upperY);
         PlaceXY(b, 1, out _, out double lowerY);
-        bool upperOut = false, lowerUsed = false;
+        lowerUsed = upperOut = false;
         for (int j = 0; j < bs.Length; j++)
         {
             var o = bs[j];
             if (j == i || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
+            // (one bound for the lower berth still at the post takes the upper berth instead)
             if (o.Berth == 1 && (o.Phase == BoatPhase.Moored || o.Phase == BoatPhase.Arriving && !OnPost(o))) lowerUsed = true;
-            if (o.Phase == BoatPhase.Leaving && Math.Abs(o.Y - lowerY) < 1e-9 && !OutGoing(j, o)) lowerUsed = true;   // (going out from the lower berth: first)   // (one bound for it still at the post takes the upper berth instead)
+            if (o.Phase == BoatPhase.Leaving && Math.Abs(o.Y - lowerY) < 1e-9 && !OutGoing(j, o)) lowerUsed = true;
             if (o.Phase == BoatPhase.Leaving && Math.Abs(o.Y - upperY) < 1e-9) upperOut = true;
         }
-        if (b.Phase == BoatPhase.Leaving && Math.Abs(b.Y - upperY) < 1e-9 && lowerUsed) return false;
-        if (b.Phase == BoatPhase.Arriving && b.Berth == 1 && upperOut)
-        {
-            // (it comes to post 0 instead, if it is free, and on to the upper berth once that boat is out; else it takes
-            // the lower berth after all, and the upper boat waits for it to go)
-            bool postFree = true;
-            for (int j = 0; j < bs.Length; j++) if (j != i && bs[j].Phase != BoatPhase.Gone && bs[j].Id >= 0 && (bs[j].Berth < 0 && bs[j].WaitSlot == 0 || OnPost(bs[j]))) postFree = false;
-            if (postFree && !InStretch(b)) { b.Berth = -1; b.WaitSlot = 0; }
-        }
-        return true;
     }
 
 }

@@ -20,7 +20,6 @@ public partial class RiverTest : TownTestBase
     protected override string Marker => "RIVER PASS";
     protected override Vector2I WindowSize => new(1920, 1080);
 
-    private int _liftLagging;
     private int _liftTicks, _fordWaitTicks, _checks, _boatChecks, _cargoChecks, _fordWaitSeen, _raftChecks, _liftSeen, _tideHigh, _tideLow;
 
     protected override async Task Run()
@@ -192,24 +191,18 @@ public partial class RiverTest : TownTestBase
         {
             var b = t.Boat(i);
             bool on = b.Phase != BoatPhase.Gone && b.Id >= 0;
-            // Night 6 (boats-build-sheet.md): boats sail a course of their own, never ahead of the simulation. A boat gone
-            // from the simulation may still be drawn sailing off the end of its course (south edge), never one that is not.
-            var fo = Main.Boats.Follower(i);
-            if (on) Check(Main.Boats.Drawn(i), $"boat {i} drawn when on the river");
-            // (a drawn boat that held for another or for the drawbridge's leaf may be anywhere on its way out then)
-            else Check(!Main.Boats.Drawn(i) || (fo != null && fo.OutAt >= 0), $"boat {i} drawn only while on the river or sailing out to its course's end");
+            // n6 round 9 (the code review; was "drawn when on the river" and "drawn only while on the river or sailing
+            // out to its course's end": the drawn boat sailed a course of its own and finished it): the drawn boat is the
+            // simulation's, so it is drawn exactly while it is on the river.
+            Check(Main.Boats.Drawn(i) == on, $"boat {i} drawn exactly while on the river (drawn {Main.Boats.Drawn(i)}, {b.Phase})");
             if (!on) continue;
             var at = new Vector2((float)(b.PrevX + (b.X - b.PrevX) * a), (float)(b.PrevY + (b.Y - b.PrevY) * a));
             var sh = Main.Boats.Shown(i);
-            double len = fo?.Length ?? 2.1, lag = Main.Boats.Behind(i);
-            Check(lag >= -1e-6, $"boat {i} never ahead of the simulation ({lag:0.000})");
             // n6 round 9 (was "across the river within 1.7 cells of the river's middle": the drawn boat sailed a course of
             // its own): the drawn boat is the simulation's, which sails its line hard against the far bank by the landing.
+            // (the checks "never ahead of the simulation" and "along its course within the sheet's distance" are gone with
+            // the drawn course: there is no lag to measure; docs/plans/n6/boats-progress.md, the code review)
             Check(sh.DistanceTo(at) <= 0.01f, $"boat {i} drawn where the simulation has it ({sh} vs {at})");
-            // A coarse guard only: game-boats (tools/boats-check.sh) holds the sheet's bounds frame by frame. Here the town
-            // jumps 3.7 s at a time (the follower steps through each jump, so the jump itself adds nothing). Round 5: the
-            // simulation is the only place where a boat waits; no exemption.
-            Check(lag <= (fo != null && fo.OutAt >= 0 ? 20.0 : len + 18.0), $"boat {i} along its course within the sheet's distance of the simulation ({lag:0.00} cells behind, {b.Phase}; drawn y {fo?.Y:0.00} v {fo?.Speed:0.00} astern {fo?.Astern} out {fo?.OutProgress:0.00}, sim y {b.Y:0.00} v {b.Speed:0.00}, t {T.Time:0.0})");
             int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, b.Loaded / (double)b.Want));
             Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {b.Loaded} of {b.Want}");
             // Night 6: the floating label is gone; the berth's sign names the good of the boat at it.
@@ -235,10 +228,12 @@ public partial class RiverTest : TownTestBase
         }
         if (t.CrossingExists(RiverLinkKind.Drawbridge))
         {
-            // Night 6: the drawn leaf is never lower than the simulation's angle, and stays up while a drawn boat (behind
-            // the simulation's) is at the bridge; with no drawn boat there it follows the angle (within a lift's easing).
+            // Night 6: the drawn leaf is never lower than the simulation's angle. n6 round 9 (the code review): nor higher
+            // than it by more than one tick's lowering (it is drawn between the simulation's last two ticks): a leaf stuck
+            // up fails (was: a count of frames with the leaf above the angle, never asserted).
+            double tickStep = 1.2 * TownRules.Dt / t.LiftSeconds;
             Check(Main.River.LiftShown >= t.DrawbridgeAngle - 1e-3, $"the drawbridge's leaf never lower than its angle ({Main.River.LiftShown:0.000} vs {t.DrawbridgeAngle:0.000})");
-            if (Main.River.LiftShown > t.DrawbridgeAngle + 0.05) _liftLagging++;
+            Check(Main.River.LiftShown <= t.DrawbridgeAngle + tickStep + 1e-3, $"the drawbridge's leaf no higher than its angle and a tick ({Main.River.LiftShown:0.000} vs {t.DrawbridgeAngle:0.000})");
             if (t.DrawbridgeAngle > 0.5) _liftSeen++;
         }
     }

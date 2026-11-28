@@ -8,7 +8,7 @@ namespace TideToll.Game;
 /// Night 6 (boats-build-sheet.md, items 4 and 5; boats-design.md part C): the landing as a quay that works. A timber
 /// quay on piles along the near bank (quay-deck.glb: planks in two tones, a kerb, the string piece, piles with pale
 /// caps, a bollard with a coil of line and an iron ladder at each berth), its two berths a barge's length apart where
-/// the boats' course lies them (<see cref="CourseRiver.BerthY"/>); it replaces the short jetty. Behind it, inside the
+/// the simulation's boats lie (<see cref="CourseRiver.BerthY"/>); it replaces the short jetty. Behind it, inside the
 /// landing's plot, the yard: a stack on a pallet for each good a boat wants now (quay-stack-*.glb). A sign at each
 /// berth, leaning back so it reads from above: the good's icon, a bar of how much is aboard, the bar's colour the time
 /// left (green plenty, thatch some, brick little), a brick mark for a skipper's request. The crane and loading by hand

@@ -39,7 +39,6 @@ public sealed partial class Town
     /// <summary>Place codes: berth 0 and 1, post 0 (2). A boat waiting for a berth lies at post 0 (an old save's other
     /// waiting slots are post 0 too).</summary>
     public const int PlacePost0 = 2;
-    public static int PlacePost(int k) => PlacePost0;
 
     internal static double Len(int kind) => TownRulesRiver.BoatLength[kind];
     internal static double Beam(int kind) => TownRulesRiver.BoatHalfBeam[kind];
