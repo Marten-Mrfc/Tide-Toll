@@ -105,7 +105,7 @@ public partial class TownHud
             _pHome.Text = LikeAndHome(t, v, _pHome.Size.X, UiKit.Type(_s, UiKit.Caption));
         }
         int open = 0;
-        foreach (var tr in TradeOrder) if (tr == Trade.None || t.TradeOpen(tr)) open++;
+        foreach (var tr in TradeOrder) if (TradeListed(t, tr)) open++;
         int csig = HashCode.Combine(v.Trade, v.Likes, open, id, _person.Size.X);
         var mouse = _root.GetGlobalMousePosition();
         if (csig != _capSig)
@@ -140,7 +140,7 @@ public partial class TownHud
         for (int k = 0; k < TradeLines; k++)
         {
             var tr = TradeOrder[k];
-            bool on = tr == Trade.None || t.TradeOpen(tr);
+            bool on = TradeListed(t, tr);
             _caps[k].Visible = on;
             if (!on) continue;
             var size = new Vector2(cw, h);

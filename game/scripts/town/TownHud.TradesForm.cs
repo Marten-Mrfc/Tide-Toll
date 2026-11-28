@@ -31,10 +31,17 @@ public partial class TownHud
     /// <summary>Opacity of a line now (its own fade times the form's), for tests.</summary>
     public float TradeLineAlpha(Trade t) => LineOf(t) is { } l && l.Row.Visible ? l.A * _formA : 0f;
 
+    /// <summary>game-layout's worst case: every line and cap shown whether its trade is open or not (the simulation may
+    /// leave a trade closed for good, e.g. the porters'; the forms must still be proven for seven). Tests only.</summary>
+    public static bool ShowEveryTrade;
+
+    /// <summary>Whether a trade has its line and its cap: the Helpers always, a trade while it is open.</summary>
+    private static bool TradeListed(Town t, Trade tr) => tr == Trade.None || ShowEveryTrade || t.TradeOpen(tr);
+
     private static int TradesOpenNow(Town t)
     {
-        int n = 1;
-        foreach (var tr in TradeOrder) if (tr != Trade.None && t.TradeOpen(tr)) n++;
+        int n = 0;
+        foreach (var tr in TradeOrder) if (TradeListed(t, tr)) n++;
         return n;
     }
 
@@ -64,7 +71,7 @@ public partial class TownHud
         int slot = 0;
         foreach (var l in _tLines)
         {
-            bool open = l.Trade == Trade.None || t.TradeOpen(l.Trade);
+            bool open = TradeListed(t, l.Trade);
             l.Open = open;
             if (!open) { l.Placed = false; continue; }
             var want = TradeSlot(slot++);

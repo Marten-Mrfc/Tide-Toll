@@ -6,13 +6,15 @@ using TideToll.Sim.Town;
 namespace TideToll.Game.Tests;
 
 /// <summary>
-/// game-trades, the second age's trades (n7 step 3, trades2-build-sheet.md): a charter town rung into the second age by
-/// its key with the interface at the smallest canvas (1280 x 720 at 150 percent) and the pointer on the Trades card: the
-/// switch to the compact form waits until the pointer leaves, then fades over frames. Then the bot until the pasture and
-/// the weaver's cottage are given (all six trades open), and at 1920 x 1080: seven lines in the full form, the card as
-/// tall as its lines; the new trades' hit areas, rings, tooltips and stepper; every villager in its trade's head (a
-/// Helper in hair only); the villager's card the card's height with seven caps. At the smallest canvas again: the
-/// compact form's cells, their hit areas and a click on a cell's plus; seven caps narrowed, never under 32 units.
+/// game-trades, the second age's trades (n7 step 3, trades2-build-sheet.md): a charter town rung into the second age with
+/// the interface at the smallest canvas (1280 x 720 at 150 percent) and the pointer resting on the Trades card while the
+/// bot plays until a fifth line opens (five lines do not fit there): the switch to the compact form waits until the
+/// pointer leaves, then fades over frames. Then the bot until the pasture and the weaver's cottage are given, and at
+/// 1920 x 1080: one line per open trade in the full form (six or seven: the porters only if the simulation opens them),
+/// the card as tall as its lines; the new trades' hit areas, rings, tooltips and stepper; every villager in its trade's
+/// head (a Helper in hair only); the villager's card the card's height with a cap per open trade. At the smallest canvas
+/// again: the compact cells, their hit areas and a click on a cell's plus; the caps narrowed, never under 32 units.
+/// Everything is read from the trades that are open, never from a fixed number.
 /// </summary>
 public partial class TradesTest
 {
@@ -42,9 +44,22 @@ public partial class TradesTest
         TestInput.Motion(on); Input.WarpMouse(on);
         await Run(2);
         T.RingNextAge();
-        await Until(() => T.TradeOpen(Trade.Boat), 600, "the landing given");
         await Run(_fps / 2);
-        Check(hud.TradesLinesOpen == 5 && !hud.TradesCompactForm && hud.TradesFormWaiting, $"with the pointer on the card the form waits ({hud.TradesLinesOpen} lines, compact {hud.TradesCompactForm}, waiting {hud.TradesFormWaiting})");
+        if (hud.AgePageOpen) { await Until(() => hud.AgePageClose.IsVisibleInTree(), 600, "the age page's close"); await Click(hud.AgePageClose.GetGlobalRect().GetCenter()); }
+        await Until(() => !hud.AgePageOpen && !hud.PageTurning, 1200, "the age page closed");
+        // The pointer rests on the card while the town plays on until a fifth line opens.
+        on = hud.TradesCardRect.GetCenter();
+        TestInput.Motion(on); Input.WarpMouse(on);
+        await Run(2);
+        bot.PlayOn = true;
+        if (OpenLines() < 5)
+        {
+            Main.Driver.SetPaused(true);
+            Main.Driver.RunBot(bot, t => OpenLines() >= 5, 20 * 60 * 60);
+            Main.Driver.SetPaused(false);
+        }
+        await Run(_fps / 2);
+        Check(hud.TradesLinesOpen >= 5 && !hud.TradesCompactForm && hud.TradesFormWaiting, $"with the pointer on the card the form waits ({hud.TradesLinesOpen} lines, compact {hud.TradesCompactForm}, waiting {hud.TradesFormWaiting})");
         var off = new Vector2(SmallCanvas.X / 2, SmallCanvas.Y / 2);
         TestInput.Motion(off); Input.WarpMouse(off);
         int frames = 0;
@@ -62,23 +77,23 @@ public partial class TradesTest
         _worstAlphaStep = Math.Max(_worstAlphaStep, worst);
         hud.ForceCanvas(null);
         await Run(4);
-        // The age's page (if it opened) closed; then the bot until the pasture and the weaver's cottage are given.
-        if (hud.AgePageOpen) { await Until(() => hud.AgePageClose.IsVisibleInTree(), 600, "the age page's close"); await Click(hud.AgePageClose.GetGlobalRect().GetCenter()); }
-        await Until(() => !hud.AgePageOpen && !hud.PageTurning, 1200, "the age page closed");
+        // The bot until the pasture and the weaver's cottage are given.
         Main.Driver.SetPaused(true);
-        bot.PlayOn = true;
         Main.Driver.RunBot(bot, t => t.TradeOpen(Trade.Wool) && t.TradeOpen(Trade.Cloth), 20 * 60 * 60);
-        Check(T.TradeOpen(Trade.Wool) && T.TradeOpen(Trade.Cloth) && T.TradeOpen(Trade.Boat), "the bot opened the pasture and the weaver's cottage");
+        Check(T.TradeOpen(Trade.Wool) && T.TradeOpen(Trade.Cloth), "the bot opened the pasture and the weaver's cottage");
         Main.Driver.SetPaused(false);
-        // The counts set through the calls, then handed back to the town (until the rules fill them).
-        foreach (var t in NewTrades) if (T.TradeInfo(t).Members < 2) T.SetTradeCount(t, 2);
+        // Counts of at least two in the new trades through the calls, then handed back to the town.
+        foreach (var t in NewTrades) if (T.TradeOpen(t) && T.TradeInfo(t).Members < 2) T.SetTradeCount(t, 2);
         T.SetTownFillsTrades(false); T.SetTownFillsTrades(true);
         await Run(_fps);
         await FullCard();
         await FiguresAge2();
-        await SevenCaps(false);
+        await Caps(false);
         await Compact();
     }
+
+    private bool Open(Trade t) => t == Trade.None || T.TradeOpen(t);
+    private int OpenLines() { int n = 0; foreach (var t in TownHud.TradeOrder) if (Open(t)) n++; return n; }
 
     private async Task FullCard()
     {
@@ -86,13 +101,15 @@ public partial class TradesTest
         float s = hud.UiScale;
         var z = new HudZones(GetViewport().GetVisibleRect().Size, s);
         var tr = hud.TradesCardRect;
-        Check(hud.TradesLinesOpen == 7 && !hud.TradesCompactForm, $"seven lines in the full form at 1920 x 1080 ({hud.TradesLinesOpen}, compact {hud.TradesCompactForm})");
-        Check(Near(tr.Position, z.Person.Position) && Math.Abs(tr.Size.Y - z.TradesCard(7).Size.Y) <= 1 && Math.Abs(tr.Size.Y - UiKit.U(s, 40 + 7 * 28 + 4)) <= 1,
-            $"the card as tall as its seven lines ({tr} vs {z.TradesCard(7)})");
+        int n = OpenLines();
+        Check(n >= 6 && hud.TradesLinesOpen == n && !hud.TradesCompactForm, $"a line per open trade in the full form at 1920 x 1080 ({hud.TradesLinesOpen}, open {n}, compact {hud.TradesCompactForm})");
+        Check(Near(tr.Position, z.Person.Position) && Math.Abs(tr.Size.Y - z.TradesCard(n).Size.Y) <= 1 && Math.Abs(tr.Size.Y - UiKit.U(s, 40 + n * 28 + 4)) <= 1,
+            $"the card as tall as its {n} lines ({tr} vs {z.TradesCard(n)})");
         float y = -1;
         foreach (var t in TownHud.TradeOrder)
         {
             var r = hud.TradeLineRect(t);
+            if (!Open(t)) { Check(r.Size.X <= 0, $"{t}: no line while the trade is closed"); continue; }
             Check(r.Size.X > 0 && tr.Encloses(r) && r.Position.Y >= y - 0.5f, $"{t}: its line shows inside the card, below the one before ({r})");
             y = r.End.Y;
             if (t == Trade.None) continue;
@@ -107,11 +124,14 @@ public partial class TradesTest
         int shepherds = T.TradeInfo(Trade.Wool).Members;
         Check(hud.TradeHovered == (int)Trade.Wool && vil.TradeRingsFor == (int)Trade.Wool && vil.TradeRingsDrawn == Math.Min(shepherds, vil.Drawn), $"hovering the Shepherds' line rings them ({vil.TradeRingsDrawn} of {shepherds})");
         Check(hud.TipText.StartsWith("Shepherds bring in the wool.") && hud.TipText.Contains("Members " + shepherds), $"the Shepherds' tooltip ('{hud.TipText}')");
-        line = hud.TradeLineRect(Trade.Boat);
-        at = line.Position + new Vector2(line.Size.X * 0.3f, line.Size.Y / 2);
-        TestInput.Motion(at); Input.WarpMouse(at);
-        await Run(_fps);
-        Check(hud.TipText.StartsWith("Porters carry grain and flour to the boats.") && !hud.TipText.Contains("Work places 0"), $"the Porters' tooltip ('{hud.TipText}')");
+        if (Open(Trade.Boat))
+        {
+            line = hud.TradeLineRect(Trade.Boat);
+            at = line.Position + new Vector2(line.Size.X * 0.3f, line.Size.Y / 2);
+            TestInput.Motion(at); Input.WarpMouse(at);
+            await Run(_fps);
+            Check(hud.TipText.StartsWith("Porters carry grain and flour to the boats.") && !hud.TipText.Contains("Work places 0"), $"the Porters' tooltip ('{hud.TipText}')");
+        }
         // Plus on the weavers: one more, the count bold, a villager in the stocking cap.
         var before = new Trade[T.VillagerCount];
         for (int i = 0; i < before.Length; i++) before[i] = T.Villager(i).Trade;
@@ -135,20 +155,23 @@ public partial class TradesTest
     {
         var vil = Main.Villagers;
         int n = Math.Min(T.VillagerCount, TownVillagers.Capacity);
-        for (int i = 0; i < n; i++) T.SetVillagerTrade(i, (Trade)(i % Town.TradeCount));
+        var open = new System.Collections.Generic.List<Trade>();
+        for (int k = 0; k < Town.TradeCount; k++) if (Open((Trade)k)) open.Add((Trade)k);
+        for (int i = 0; i < n; i++) T.SetVillagerTrade(i, open[i % open.Count]);
         await Run((int)(_fps * 0.6f));
         int wrong = 0;
         for (int i = 0; i < n; i++) if (vil.HeadShown(i) != TownVillagers.HeadOf(i, T.Villager(i).Trade) || vil.HeadScale(i) < 0.999f) wrong++;
         Check(wrong == 0, $"every villager wears its trade's head in the second age ({wrong} of {n} not)");
         foreach (var t in NewTrades)
         {
+            if (!Open(t)) continue;
             int k = TownVillagers.HeadOf(0, t);
             Check(!TownVillagers.IsHelperHead(k) && TownVillagers.HeadModels[k] != "villager" && vil.HeadsDrawn(k) > 0, $"{t}: its own headwear is drawn ({TownVillagers.HeadModels[k]}, {vil.HeadsDrawn(k)})");
         }
         // A change into a new trade's head: over several frames, never in one.
         int who = 1;
         var from = T.Villager(who).Trade;
-        var to = from == Trade.Boat ? Trade.Wool : Trade.Boat;
+        var to = from == Trade.Cloth ? Trade.Wool : Trade.Cloth;
         T.SetVillagerTrade(who, to);
         int frames = 0;
         for (int k = 0; k < _fps; k++) { await Frames(1); Sample(); if (vil.HeadScale(who) < 0.999f) frames++; }
@@ -157,8 +180,8 @@ public partial class TradesTest
         await Run(_fps / 2);
     }
 
-    /// <summary>The villager's card with seven caps: inside the card, apart, at least 32 units wide.</summary>
-    private async Task SevenCaps(bool small)
+    /// <summary>The villager's card with a cap per open trade: inside the card, apart, at least 32 units wide.</summary>
+    private async Task Caps(bool small)
     {
         var hud = Main.Hud;
         float s = hud.UiScale;
@@ -168,22 +191,28 @@ public partial class TradesTest
         var card = hud.PersonCardRect;
         Check(Math.Abs(card.Size.Y - hud.TradesCardTargetH) <= 1, $"the villager's card takes the Trades card's height ({card.Size.Y} vs {hud.TradesCardTargetH})");
         Rect2 prev = default;
+        int caps = 0;
         foreach (var t in TownHud.TradeOrder)
         {
             var r = hud.TradeCapRect(t);
+            if (!Open(t)) { Check(r.Size.X <= 0, $"cap {t}: none while the trade is closed"); continue; }
+            caps++;
             Check(r.Size.X >= UiKit.U(s, TownHud.TradeCapMinW) - 0.5f && card.Encloses(r) && (prev.Size.X == 0 || r.Position.X >= prev.End.X), $"cap {t} inside the card, after the one before, at least 32 units ({r})");
             prev = r;
         }
-        Check(!hud.TradeCapsLabelShown, "seven caps take the line: the word Trade goes");
-        // A click on the porter's cap sets it; again hands the villager back.
-        await Click(hud.TradeCapRect(Trade.Boat).GetCenter());
+        bool fits = UiKit.U(s, TownHud.TradeCapsX) + caps * UiKit.U(s, TownHud.TradeCapW) + (caps - 1) * UiKit.U(s, TownHud.TradeCapGap) <= card.Size.X - UiKit.U(s, 12);
+        Check(hud.TradeCapsLabelShown == fits, $"{caps} caps: the word Trade shows only where they fit after it (shown {hud.TradeCapsLabelShown}, fits {fits})");
+        // A click on the last new trade's cap sets it; again hands the villager back.
+        var last = Open(Trade.Boat) ? Trade.Boat : Trade.Cloth;
+        if (T.Villager(who).Trade == last) last = Trade.Wool;
+        await Click(hud.TradeCapRect(last).GetCenter());
         await Run(_fps / 2);
-        Check(T.Villager(who).Trade == Trade.Boat && T.Villager(who).TradeByPlayer && hud.TradeCapCurrent(Trade.Boat), $"a click on the porter's cap sets it ({T.Villager(who).Trade})");
-        Check(hud.PersonCardText.StartsWith(T.VillagerName(who) + " · Porter"), $"the title says Porter ('{hud.PersonCardText}')");
-        await Click(hud.TradeCapRect(Trade.Boat).GetCenter());
+        Check(T.Villager(who).Trade == last && T.Villager(who).TradeByPlayer && hud.TradeCapCurrent(last), $"a click on the {last} cap sets it ({T.Villager(who).Trade})");
+        Check(hud.PersonCardText.StartsWith(T.VillagerName(who) + " · " + (last == Trade.Boat ? "Porter" : last == Trade.Cloth ? "Weaver" : "Shepherd")), $"the title says it ('{hud.PersonCardText}')");
+        await Click(hud.TradeCapRect(last).GetCenter());
         await Run(_fps / 4);
         Check(!T.Villager(who).TradeByPlayer, "a click on the current cap gives it back to the town");
-        Notes.Add($"caps{(small ? "-small" : "")}={hud.TradeCapWidthPx / s:0}u");
+        Notes.Add($"caps{(small ? "-small" : "")}={caps}x{hud.TradeCapWidthPx / s:0}u");
         hud.Select(-1);
         await Run(_fps / 2);
     }
@@ -196,10 +225,12 @@ public partial class TradesTest
         float s = hud.UiScale;
         var z = new HudZones(SmallCanvas, SmallScale);
         var tr = hud.TradesCardRect;
-        Check(hud.TradesCompactForm && Math.Abs(tr.Size.Y - z.TradesCard(7).Size.Y) <= 1 && tr.Size.Y <= z.PersonRoomPx, $"the compact card fits its room ({tr}, room {z.PersonRoomPx})");
+        int n = OpenLines();
+        Check(hud.TradesCompactForm && Math.Abs(tr.Size.Y - z.TradesCard(n).Size.Y) <= 1 && tr.Size.Y <= z.PersonRoomPx, $"the compact card of {n} cells fits its room ({tr}, room {z.PersonRoomPx})");
         var hits = new System.Collections.Generic.List<Rect2>();
         foreach (var t in TownHud.TradeOrder)
         {
+            if (!Open(t)) continue;
             var cell = hud.TradeLineRect(t);
             Check(cell.Size.X > 0 && tr.Encloses(cell) && hud.TradeCountText(t).Length > 0, $"{t}: its cell inside the card with its count ({cell})");
             if (t == Trade.None) continue;
@@ -221,7 +252,7 @@ public partial class TradesTest
         T.SetTownFillsTrades(false); T.SetTownFillsTrades(true);
         TestInput.Motion(new Vector2(SmallCanvas.X / 2, SmallCanvas.Y / 2)); Input.WarpMouse(new Vector2(SmallCanvas.X / 2, SmallCanvas.Y / 2));
         await Run(_fps / 2);
-        await SevenCaps(true);
+        await Caps(true);
         hud.ForceCanvas(null);
         await Run(_fps / 2);
     }

@@ -34,6 +34,25 @@ public static partial class LayoutRules
             fail("T-room", id, canvas, $"the card ends at {card.Position.Y + card.Size.Y}, its room at {z.Person.Position.Y + z.PersonRoomPx}");
         checks++;
         if (Math.Abs(person.Size.Y - card.Size.Y) > 1) fail("T-same", id, canvas, $"the villager's card {person.Size.Y} high, the Trades card {card.Size.Y}");
+        if (Shows(person) && h.SelectedVillager >= 0)
+        {
+            // The caps: inside the card, in a row apart, never under 32 units; the word "Trade" only where they fit after it.
+            var pr = person.GetGlobalRect();
+            Rect2 prev = default;
+            foreach (var t in TownHud.TradeOrder)
+            {
+                var r = h.TradeCapRect(t);
+                if (r.Size.X <= 0) continue;
+                checks++;
+                if (!pr.Grow(1).Encloses(r) || r.Size.X < UiKit.U(z.S, TownHud.TradeCapMinW) - 0.5f || (prev.Size.X > 0 && r.Position.X < prev.End.X))
+                    fail("T-caps", id, canvas, $"cap {t} {r} (card {pr}, cap before {prev})");
+                prev = r;
+            }
+            var label = person.GetNodeOrNull<Control>("TradeLabel");
+            checks++;
+            if (label != null && Shows(label) && prev.Size.X > 0 && label.GetGlobalRect().Intersects(h.TradeCapRect(TownHud.TradeOrder[0]).Size.X > 0 ? h.TradeCapRect(TownHud.TradeOrder[0]) : prev))
+                fail("T-caps", id, canvas, "the word Trade under a cap");
+        }
         if (!Shows(card)) return;
         var cr = card.GetGlobalRect();
         Span<Rect2> hits = stackalloc Rect2[2 * TownHud.TradeLines];

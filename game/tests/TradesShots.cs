@@ -32,6 +32,14 @@ public partial class TradesShots : TownTestBase
         var win = GetWindow().Size;
         _tag = $"{win.X}x{win.Y}" + (size != 100 ? $"-{size}" : "");
         if (size != 100) { Settings.GameSettings.Current?.SetInterfaceSize(size); await Frames(10); }
+        foreach (var a in OS.GetCmdlineUserArgs())
+            if (a.StartsWith("--age2"))
+            {
+                // n7 step 3 (TradesShots.Age2.cs): --age2=A,B, the street's two moments in minutes of the second age.
+                var m = a.Length > 7 ? Array.ConvertAll(a.Substring(7).Split(','), int.Parse) : new[] { 4, 9 };
+                await Age2(m);
+                return;
+            }
         var bot = new TownBot(BotKind.Payback, 2);
         Main.Driver.SetPaused(true);
         int streetLevel = 0;

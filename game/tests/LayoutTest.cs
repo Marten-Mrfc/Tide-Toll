@@ -67,6 +67,8 @@ public partial class LayoutTest : UiAudit
         await ShopSamples();
         // Rule 3 with the longest real text of every kind (LayoutFixture), on every canvas.
         // n7 trades: once with the villager's card and once with the Trades card (they share the zone).
+        // n7 step 3: the worst case, seven lines and seven caps, whatever the simulation opens (TownHud.ShowEveryTrade).
+        TownHud.ShowEveryTrade = true;
         foreach (var (canvas, s, name) in Canvases)
             for (int card = 0; card < 2; card++)
             {
@@ -81,9 +83,11 @@ public partial class LayoutTest : UiAudit
                 LayoutRules.CheckFit(Main.Hud, new HudZones(canvas, s), card == 0 ? "fixture" : "fixture-trades", name, Fail, ref _checks);
                 // n7 step 3: the card's form and room with the longest texts in (and the villager's card the same height).
                 LayoutRules.CheckTrades(Main.Hud, new HudZones(canvas, s), card == 0 ? "fixture" : "fixture-trades", name, Fail, ref _checks);
+                if (Main.Hud.TradesLinesOpen != TownHud.TradeLines) Fail("T-worst", "fixture", name, $"{Main.Hud.TradesLinesOpen} lines in the worst case, not {TownHud.TradeLines}");
                 if (card == 1) _forms += $" {name}:{Main.Hud.TradesLinesOpen}{(Main.Hud.TradesCompactForm ? "c" : "f")}";
                 if (card == 0) LayoutRules.CheckCatalogue(Main.Hud, new HudZones(canvas, s), name, Fail, ref _checks);
             }
+        TownHud.ShowEveryTrade = false;
         Main.Hud.ForceCanvas(null);
         await Frames(2);
         GD.Print($"LAYOUT budget (rule 5, a failure above its limits): most loud {_maxLoud} (limit 3), most quiet {_maxQuiet} (limit 4); worst: {_budgetNote}");
