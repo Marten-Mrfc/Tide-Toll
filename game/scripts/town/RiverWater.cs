@@ -25,7 +25,7 @@ public sealed class RiverWater
     /// <summary>The fairway's half width each side of the mover's line (metres): 0.9 cells.</summary>
     public const float FairHalf = 0.9f * Cell;
     public readonly int N;
-    public readonly float[] Cx, Pool, Harbour, LineB, LineR;
+    public readonly float[] Cx, Pool, Harbour, LineB, LineR, SimW, SimE;
     public readonly float HalfW;
     public int FordRowsInHarbour { get; private set; }
 
@@ -33,13 +33,14 @@ public sealed class RiverWater
     {
         var map = t.Plan.Map;
         N = map.Size;
-        Cx = new float[N]; Harbour = new float[N]; LineB = new float[N]; LineR = new float[N];
+        Cx = new float[N]; Harbour = new float[N]; LineB = new float[N]; LineR = new float[N]; SimW = new float[N]; SimE = new float[N];
         HalfW = (float)(map.RiverHalfW * Cell);
         Pool = TownGround.PoolEdges(rp, map);
         double top = t.StretchTop - HarbourAbove, bottom = t.StretchBottom + HarbourAbove;
         for (int y = 0; y < N; y++)
         {
             Cx[y] = map.RiverX[y] * Cell;
+            SimW[y] = rp.West[y] * Cell; SimE[y] = rp.East[y] * Cell;
             double r = y + 0.5;
             double h = Math.Clamp(Math.Min(r - (top - HarbourEase), (bottom + HarbourEase) - r) / HarbourEase, 0, 1);
             // (the ford keeps its own low-water look: the harbour eases out over three rows to its row)
@@ -67,15 +68,17 @@ public sealed class RiverWater
         float cx = Row(Cx, z), pe = Row(Pool, z);
         float east = pe > 0f ? Math.Max(cx + HalfW, cx + HalfW + (pe - cx - HalfW) * poolK) : cx + HalfW;
         float d = Math.Max(cx - HalfW - x, x - east);
+        float lb = Row(LineB, z), lr = Row(LineR, z), hr = Row(Harbour, z);
+        float dfr = Math.Min(MathF.Abs(x - lb), MathF.Abs(x - lr)) - FairHalf;
+        float dneed = Math.Max(Math.Max(Row(SimW, z) - x, x - Row(SimE, z)), Math.Min(dfr, 1000f - 2000f * hr));
+        if (poolK > 0f) d = Math.Min(d, dneed);
         float dOwn = MathF.Abs(x - cx) - HalfW;
         float k = SmoothStep(0f, 0.8f, tideDrop);
         float dw = d + (Math.Max(d, dOwn) - d) * k + tideDrop;
-        float hb = Row(Harbour, z) * poolK;
+        float hb = hr * poolK;
         dw = dw + (d - dw) * hb;
-        float lb = Row(LineB, z), lr = Row(LineR, z);
-        float fair = Math.Min(MathF.Abs(x - lb), MathF.Abs(x - lr)) - FairHalf;
-        // (the fairway only within the high-water banks)
-        return Math.Min(dw, poolK > 0f ? Math.Max(fair, d) : dw);
+        // (the fairway only within the banks)
+        return Math.Min(dw, poolK > 0f ? Math.Max(dfr, d) : dw);
     }
 
     private static float SmoothStep(float a, float b, float x)
