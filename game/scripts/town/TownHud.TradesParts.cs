@@ -138,7 +138,7 @@ public partial class TownHud
 
         /// <summary>The line's parts for a form. Full: a line the card's width less 4 each side (icon, name, the stepper at
         /// the right, the Helpers' caption when it fits). Compact (step 3): a cell half that wide: icon, the count in a cell
-        /// of 24, the pills; no name (the tooltip says it), hit areas inside the cell.</summary>
+        /// of 28, the pills; no name (the tooltip says it), hit areas inside the cell.</summary>
         public void Arrange(bool compact)
         {
             float s = _s;
@@ -150,7 +150,7 @@ public partial class TownHud
             float plusFace = compact ? cw - UiKit.U(s, 4) - hitW + hitPad : rw - (_pad - inset) - pw;
             float cellX = plusFace - gap - cell, minusFace = cellX - gap - pw;
             Plus.Hit.Position = new Vector2(plusFace - hitPad, 0); Minus.Hit.Position = new Vector2(minusFace - hitPad, 0);
-            Icon.Position = new Vector2(compact ? UiKit.U(s, 2) : _pad - inset, (h - icon) / 2f);
+            Icon.Position = new Vector2(compact ? 0 : _pad - inset, (h - icon) / 2f);   // compact: the minus's hit area starts where the icon ends
             int nameX = UiKit.U(s, 40) - inset;
             Name.Position = new Vector2(nameX, 0); Name.Size = new Vector2(UiKit.U(s, 120), h);
             Name.Visible = !compact;

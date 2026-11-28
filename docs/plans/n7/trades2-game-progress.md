@@ -86,7 +86,7 @@ The porters never open (`TownRules.TradePorters = false`): the second age has fi
 - game-readout: `READOUT PASS ... cost at 60 fps 25.0 us/frame (gate 50), 22 B/frame (gate 300)`
 - game-ink: `ASSET AUDIT PASS ... villagers-group=0.349 villagers-six-trades=0.360` (ceiling 0.42)
 
-The full form's count cell is 32 units (was 28) since 11:17: with the second age's two-figure counts ("10", "11") the figures stood against the minus pill (seen in the first pictures). The round 2 checks and the pictures below were made with it.
+The full form's count cell is 32 units (was 28) since 11:17: with the second age's two-figure counts ("10", "11") the figures stood against the minus pill (seen in the first pictures). The compact cell's count is 28 units (was 24) since 11:45, its icon at the cell's left edge so the minus's hit area starts where the icon ends (the 150 percent pictures showed "-11+" run together). After that change, under the lock (11:52-11:57): game-trades 60 `TRADES PASS ... bytes=485 caps=6x40u caps-small=6x37u ... headstep=0.17 alphastep=0.17 frames=2281`, 30 `bytes=672 ... headstep=0.32 alphastep=0.33`, 120 `bytes=383 ... headstep=0.08 alphastep=0.08`; game-layout `LAYOUT PASS ... states=36 canvases=8 checks=99860 failures=0`; the 150 percent pictures taken again (12:02). The other checks above ran before it; the change touches only the compact cells' layout, which game-trades and game-layout cover.
 
 ## Pictures (`docs/plans/n7/after2/`, JPEG quality 88, real frames)
 
@@ -95,7 +95,7 @@ The full form's count cell is 32 units (was 28) since 11:17: with the second age
 The town's own mix in the frames: moment a carriers 1, reapers 10, millers 11, shepherds 1, weavers 6, Helpers 0; moment b 1, 10, 10, 1, 8, 0.
 
 What I saw:
-- The full card at 1920 x 1080 and 1280 x 720: six lines, nothing cut, the counts right-aligned, the carriers' and shepherds' minus disabled at one member (muted pill); the card ends well above the bell. At 1280 x 720 at 150: the compact card, three rows of two cells and the Helpers' cell, inside its room above the bell; two-figure counts ("10", "11") stand close to the minus pill but clear of it.
+- The full card at 1920 x 1080 and 1280 x 720: six lines, nothing cut, the counts right-aligned, the carriers' and shepherds' minus disabled at one member (muted pill); the card ends well above the bell. At 1280 x 720 at 150: the compact card, three rows of two cells and the Helpers' cell, inside its room above the bell; two-figure counts ("10", "11") clear of both pills since the count cells were widened (first pictures: run together with the minus pill).
 - The villager's card takes the Trades card's height: with six lines at 1080 and 720 it has about 60 to 70 units of empty paper below the caps (the sheet asks for the same height; it reads as a card with room, not as a fault, but a reviewer may want a note there). Six caps without the word "Trade", the current cap dark, the liked cap's fold; the cap's tooltip "Weaver" beside the card.
 - The weavers' tooltip: "Weavers make the cloth. / Members 6 / Work places 2 (the others are on the road) / ..." beside the card.
 - The hover rings on the whole window: as in step 2, thin and hard to find at the whole-town view (left from step 2's review, item 11).
