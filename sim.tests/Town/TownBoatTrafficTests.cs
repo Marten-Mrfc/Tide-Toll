@@ -8,7 +8,8 @@ namespace TideToll.Sim.Tests.Town;
 /// <summary>
 /// n6 round 9: the boats' traffic is a rule of the simulation (TownRiverBoats.cs: one right of way for the whole river),
 /// proved here tick by tick with no frame rate in it, over whole second ages on seeds 1 to 10 with two buyers, with rigid
-/// hulls (rectangles on Town.HullDir): never boats under way toward each other, never two moving in the landing stretch, no two hulls closer than the drawing's margin
+/// hulls (rectangles on Town.HullDir): never a boat coming in below one going out (by state), the river never standing
+/// still while a boat wants to move, never two moving in the landing stretch, no two hulls closer than the drawing's margin
 /// each side, no hull out of the water or on the quay's face, no hull under the drawbridge's leaf unless it is fully up,
 /// no villager on the span while a hull is in the passage, and the longest a boat stands waiting for the right of way.
 /// </summary>
@@ -28,6 +29,7 @@ public class TownBoatTrafficTests
         public long Ticks, BoatTicks, Meet, TwoInStretch, Touch, Bank, UnderLeaf, WalkerWithHull;
         public double LongestWait, LongestWaitAt, LeastRoom = double.MaxValue, LeastBank = double.MaxValue;
         public int Come, MostUnderWay;
+        public double Stall, LongestStall, LongestStallAt;
         public string First = "", FirstTouch = "", FirstBank = "", LongestWho = "";
         public bool BridgeWas;
     }
@@ -89,17 +91,23 @@ public class TownBoatTrafficTests
             }
         }
         s.BridgeWas = draw;
-        // (boats under way both ways meet when one coming in is below one going out; above it they move apart)
+        // (by state: a boat coming in on the river below a boat going out on the river, lying at a place or not under way
+        // as it may be, would meet it; above it they move apart)
         double inLow = double.MinValue, outHigh = double.MaxValue;
+        bool wants = false;
         for (int i = 0; i < bs.Length; i++)
         {
             var b = bs[i];
             if (b.Phase == BoatPhase.Gone || b.Id < 0) continue;
-            bool moved = Math.Abs(b.Y - b.PrevY) > 1e-9 || Math.Abs(b.X - b.PrevX) > 1e-9;
-            if (moved && b.Phase == BoatPhase.Arriving) inLow = Math.Max(inLow, b.Y);
-            if (moved && b.Phase == BoatPhase.Leaving) outHigh = Math.Min(outHigh, b.Y);
+            bool onRiver = !t.LyingAtAPlace(b);
+            if (onRiver && b.Phase == BoatPhase.Arriving) inLow = Math.Max(inLow, b.Y);
+            if (onRiver && b.Phase == BoatPhase.Leaving) outHigh = Math.Min(outHigh, b.Y);
+            if (b.Phase == BoatPhase.Leaving || b.Phase == BoatPhase.Arriving && !t.LyingAtAPlace(b) || b.Phase == BoatPhase.Arriving && b.Berth >= 0) wants = true;
         }
-        if (underIn > 0 && underOut > 0 && inLow > outHigh) { s.Meet++; if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: boats under way toward each other"; }
+        if (inLow > outHigh) { s.Meet++; if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: a boat coming in below one going out"; }
+        // liveness: a stretch of time in which a boat wants to move and none moves
+        s.Stall = wants && underIn + underOut == 0 ? s.Stall + TownRules.Dt : 0;
+        if (s.Stall > s.LongestStall) { s.LongestStall = s.Stall; s.LongestStallAt = t.Time; }
         if (inStretch > 1) { s.TwoInStretch++; if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: {inStretch} boats moving in the landing stretch"; }
         s.MostUnderWay = Math.Max(s.MostUnderWay, underIn + underOut);
     }
@@ -133,12 +141,12 @@ public class TownBoatTrafficTests
     public void BoatsTakeTurnsAndNeverTouch(int seed, BotKind kind)
     {
         var s = Play(seed, kind);
-        _out.WriteLine($"seed {seed} {kind}: boats come {s.Come}, {s.BoatTicks} boat-ticks, longest wait {s.LongestWait:0.0} s at {s.LongestWaitAt:0} ({s.LongestWho}), both ways {s.Meet}, two in the stretch {s.TwoInStretch}, most under way {s.MostUnderWay}, least room {s.LeastRoom:0.000} ({s.Touch} under the margin) {s.FirstTouch}, least inside the banks {s.LeastBank:0.000} ({s.Bank}) {s.FirstBank}, under the leaf {s.UnderLeaf}, walker with hull {s.WalkerWithHull}");
+        _out.WriteLine($"seed {seed} {kind}: boats come {s.Come}, {s.BoatTicks} boat-ticks, longest wait {s.LongestWait:0.0} s at {s.LongestWaitAt:0} ({s.LongestWho}), longest stall {s.LongestStall:0.0} s, meeting {s.Meet}, two in the stretch {s.TwoInStretch}, most under way {s.MostUnderWay}, least room {s.LeastRoom:0.000} ({s.Touch} under the margin) {s.FirstTouch}, least inside the banks {s.LeastBank:0.000} ({s.Bank}) {s.FirstBank}, under the leaf {s.UnderLeaf}, walker with hull {s.WalkerWithHull}");
         Assert.True(s.BoatTicks > 1000, "boats came");
         // (was "never two boats under way" on the whole river; the lead's order of 28 November: boats going the same way may
         // follow one another; nobody meets anybody, and in the landing stretch one moves at a time. Round 9's fix: a boat
         // moving up from post 0 while one going out is below the stretch: both under way, moving apart)
-        Assert.True(s.Meet == 0, $"never boats under way toward each other ({s.Meet}): {s.First}");
+        Assert.True(s.Meet == 0, $"never a boat coming in below one going out ({s.Meet}): {s.First}");
         Assert.True(s.TwoInStretch == 0, $"never two boats moving in the landing stretch ({s.TwoInStretch}): {s.First}");
         Assert.True(s.Touch == 0, $"no two rigid hulls closer than the drawing's margin each side ({s.Touch} ticks): {s.FirstTouch}");
         Assert.True(s.Bank == 0, $"no rigid hull in a bank or on the quay's face ({s.Bank} ticks): {s.FirstBank}");
@@ -147,6 +155,7 @@ public class TownBoatTrafficTests
         // (on a map whose berths work as a stack the upper berth's boat waits for the lower one's whole stay: its patience)
         double bound = TownRiverPlanner.Build(TownPlanner.Build(seed)).Stack ? WaitMax + TownRulesRiver.BoatPatience[1] : WaitMax;
         Assert.True(s.LongestWait <= bound, $"the longest wait for the right of way {s.LongestWait:0.0} s (bound {bound} s) at t {s.LongestWaitAt:0} ({s.LongestWho})");
+        Assert.True(s.LongestStall <= bound, $"the river never stands still while a boat wants to move for more than {bound} s ({s.LongestStall:0.0} s at t {s.LongestStallAt:0})");
     }
 
     /// <summary>A town saved before round 5 (version 3; its boats at the old berths and waiting places) loads and plays ten

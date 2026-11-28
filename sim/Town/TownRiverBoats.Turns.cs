@@ -92,7 +92,9 @@ public sealed partial class Town
         }
         r.ReachHolder = h;
         // A new boat: only while nobody is going out or wants to, with a place for it and the mouth clear.
-        if (!outActive && !outWants && HighWater && Time >= r.NextBoatAt && SpawnClear())
+        // (a Solo map: one boat on the map at a time, RiverPlan.Level)
+        bool solo = rp.Level == RiverLevel.Solo && AnyBoat();
+        if (!solo && !outActive && !outWants && HighWater && Time >= r.NextBoatAt && SpawnClear())
             for (int i = 0; i < bs.Length; i++)
                 if (bs[i].Phase == BoatPhase.Gone && SpawnBoat(bs[i])) break;
         int n = Plan.Map.Size;
@@ -227,6 +229,26 @@ public sealed partial class Town
         return true;
     }
 
+    /// <summary>A boat lies at waiting slot k's place (post 0, or the second berth's place) whatever it is bound for.</summary>
+    internal bool WaitPlaceLying(int k)
+    {
+        var bs = R!.Boats;
+        for (int j = 0; j < bs.Length; j++)
+        {
+            var o = bs[j];
+            if (o.Phase == BoatPhase.Gone || o.Id < 0) continue;
+            PlaceXY(o, k == 0 ? PlacePost0 : 1, out double x, out double y);
+            if (Math.Abs(o.X - x) < 1e-9 && Math.Abs(o.Y - y) < 1e-9) return true;
+        }
+        return false;
+    }
+
+    private bool AnyBoat()
+    {
+        foreach (var o in R!.Boats) if (o.Phase != BoatPhase.Gone && o.Id >= 0) return true;
+        return false;
+    }
+
     /// <summary>A follower's stop: FollowGap of clear water behind the nearest boat ahead on the line going the same way.</summary>
     private double Behind(int i, BoatState b, int dir, double stop)
     {
@@ -248,7 +270,7 @@ public sealed partial class Town
     {
         double y = Plan.Map.Size + 0.5, h = TownRulesRiver.BoatLength[1] / 2 + FollowGap;
         foreach (var o in R!.Boats)
-            if (o.Phase is BoatPhase.Arriving or BoatPhase.Leaving && o.Id >= 0 && Math.Abs(o.Y - y) < h + BoatLen(o) / 2) return false;
+            if (o.Phase != BoatPhase.Gone && o.Id >= 0 && Math.Abs(o.Y - y) < h + BoatLen(o) / 2) return false;   // (any boat, lying ones too)
         return true;
     }
 }

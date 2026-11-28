@@ -108,7 +108,7 @@ public sealed partial class Town
     /// fully up.</summary>
     private double Bridge(BoatState b, int dir, double stop)
     {
-        if (!CrossingExists(RiverLinkKind.Drawbridge) || R!.Lift >= 1) return stop;
+        if (!CrossingExists(RiverLinkKind.Drawbridge) || R!.Lift >= 1 && R.OnDraw == 0) return stop;   // (round 9: never under a walker)
         double half = BoatLen(b) / 2;
         double dr = RiverPlan!.DrawRow;
         if (dir < 0)

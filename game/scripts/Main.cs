@@ -166,9 +166,10 @@ public partial class Main : Node3D
     /// <summary>Starts a town from a new seed at level 1 (the settings are not touched).</summary>
     public void NewTown()
     {
-        int seed = Driver.Seed;
         var rng = new Random();
-        while (seed == Driver.Seed) seed = rng.Next(1, int.MaxValue);
+        // (n6 round 9: only a map whose landing is Whole: TownRiverPlanner.DrawWholeSeed; about one try in fifteen is
+        // drawn again, 50 ms each, here at the new town only)
+        int seed = TownRiverPlanner.DrawWholeSeed(() => rng.Next(1, int.MaxValue), Driver.Seed);
         Driver.Reset(seed);
         if (Menu.IsPaused) Menu.KeepView(Rig.PivotLocal, Rig.TargetSize, moved: false);
         else { Rig.UserMoved = false; Follow(instant: true); }

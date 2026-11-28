@@ -209,6 +209,38 @@ public sealed partial class Town
         }
     }
 
+    /// <summary>The line's last pass, once a plan's line is laid: every hundredth of a row from the top of the map to its
+    /// edge, a hull of either kind on the line keeps BankKeep / 2 inside both banks (the proof samples every tenth of a
+    /// row; between the line's own samples the hull can dip); where it does not, the two samples about it move off the
+    /// bank by what is short, until none is.</summary>
+    internal static void KeepLineInWater(RiverPlan rp)
+    {
+        int n = rp.West.Length;
+        for (int kind = 0; kind < 2; kind++)
+        {
+            double len = Len(kind), b = Beam(kind);
+            var xs = rp.LineX[kind];
+            for (int pass = 0; pass < 12; pass++)
+            {
+                bool moved = false;
+                for (double y = 0; y <= n; y += 0.01)
+                {
+                    LineDir(rp, kind, y, out double ux, out double uy);
+                    SideRooms(rp, LineAt(rp, kind, y), y, ux, uy, len / 2, b, out double rn, out double rf);
+                    double d = 0, keep = BankKeep / 2;
+                    if (rf < keep) d = -(keep - rf) - 0.002;
+                    else if (rn < keep) d = keep - rn + 0.002;
+                    if (d == 0) continue;
+                    double f = (y - LineY0) / LineStep;
+                    int i = Math.Clamp((int)f, 0, xs.Length - 2);
+                    xs[i] += d; xs[i + 1] += d;
+                    moved = true;
+                }
+                if (!moved) break;
+            }
+        }
+    }
+
     /// <summary>How far inside the near and the far bank a rigid hull lies (across the map).</summary>
     private static void SideRooms(RiverPlan rp, double x, double y, double ux, double uy, double h, double w, out double near, out double far)
     {
@@ -388,6 +420,37 @@ public sealed partial class Town
         }
         return room;
     }
+
+    /// <summary>The proof of a Solo map (one boat on the map at a time): only a lone hull of either kind against the banks
+    /// and the quay's face: lying at each place, moving sideways to it, and on the line from the top of the reach down.
+    /// In the proof's one number (bank room + BankCount; Margin needed).</summary>
+    public static double ProofSolo(RiverPlan rp, out string where)
+    {
+        double worst = double.MaxValue; where = "";
+        foreach (int p in Places(rp))
+            for (int a = 0; a < 2; a++)
+            {
+                PlacePose(rp, p, a, out double px, out double py, out double pux, out double puy);
+                double r = BankRoom(rp, px, py, pux, puy, Len(a) / 2, Beam(a)) + BankCount;
+                if (r < worst) { worst = r; where = $"{KindName(a)} lying at {PlaceName(p)}"; }
+                for (double f = 0; f <= 1.0001; f += 0.1)
+                {
+                    SidePose(rp, p, a, f, out double sx, out double sy, out double sux, out double suy);
+                    r = BankRoom(rp, sx, sy, sux, suy, Len(a) / 2, Beam(a)) + BankCount;
+                    if (r < worst) { worst = r; where = $"{KindName(a)} moving sideways at {PlaceName(p)}"; }
+                }
+            }
+        double top = rp.BerthY[0] - Len(1) / 2 - 3.0;
+        for (int k = 0; k < 2; k++)
+        {
+            double r = LineBankRoom(rp, k, top, out double at) + BankCount;
+            if (r < worst) { worst = r; where = $"{KindName(k)} on the line at row {at:0.0}"; }
+        }
+        return worst;
+    }
+
+    /// <summary>The proof of the plan's own level (Whole and Stack: Proof; Solo: ProofSolo).</summary>
+    public static double ProofOfLevel(RiverPlan rp, out string where) => rp.Level == RiverLevel.Solo ? ProofSolo(rp, out where) : Proof(rp, out where);
 
     /// <summary>The static proof: the smallest room (each side; <see cref="Margin"/> needed) over every place a boat can
     /// need (<see cref="PlaceRoom"/>) and the line inside the banks for both kinds from the top of the reach down, and

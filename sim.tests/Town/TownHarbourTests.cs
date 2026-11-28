@@ -81,4 +81,36 @@ public class TownHarbourTests
         }
         _out.WriteLine($"pool cells over 100 maps {cells}, at most {most} a row; the berths work as a stack on {stacks} maps");
     }
+    /// <summary>n6 round 9 (the code review): no villager ever walks or stands on a pool cell. Seeds 1 to 10 that carve a
+    /// pool, played by the payback bot into the second age and twenty minutes on: every villager's cell, every tick.</summary>
+    [Fact]
+    public void NoVillagerWalksOrStandsOnThePool()
+    {
+        int maps = 0; long looks = 0;
+        for (int seed = 1; seed <= 10; seed++)
+        {
+            var t = new T(seed);
+            var bot = new TownBot(BotKind.Payback, seed) { PlayOn = true };
+            while (!t.InRiverAge) { t.Step(); bot.Act(t); }
+            var rp = t.RiverPlan!; int n = rp.West.Length;
+            bool any = false;
+            foreach (var c in rp.Pool) if (c != 0) any = true;
+            if (!any) continue;
+            maps++;
+            double end = t.Time + 20 * 60;
+            while (t.Time < end)
+            {
+                t.Step(); bot.Act(t);
+                foreach (var v in t.S.Villagers)
+                {
+                    int x = (int)Math.Floor(v.X), y = (int)Math.Floor(v.Y);
+                    if (x < 0 || y < 0 || x >= n || y >= n) continue;
+                    looks++;
+                    Assert.True(rp.Pool[y * n + x] == 0, $"seed {seed}: villager {v.Id} ({v.Phase}) at {v.X:0.00},{v.Y:0.00} on a pool cell at {t.Time:0} s");
+                }
+            }
+        }
+        _out.WriteLine($"{maps} maps with a pool, {looks} villager cells looked at");
+        Assert.True(maps >= 3, $"only {maps} of seeds 1 to 10 carve a pool");
+    }
 }

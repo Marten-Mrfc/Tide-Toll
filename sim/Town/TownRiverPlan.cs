@@ -3,6 +3,9 @@ using System.Collections.Generic;
 
 namespace TideToll.Sim.Town;
 
+/// <summary>n6 round 9: the level a map's boats play at (RiverPlan.Level).</summary>
+public enum RiverLevel : byte { Whole = 0, Stack = 1, Solo = 2 }
+
 public enum RiverPlotKind : byte { Landing = 0, Weaver = 1, Pasture = 2, Cottage = 3 }
 
 /// <summary>Kind of a river link: a lane on one bank, or one of the four crossings.</summary>
@@ -96,6 +99,10 @@ public sealed class RiverPlan
     /// <summary>n6 round 9: the landing stretch's lower end (Town.StretchBottom): a boat coming in waits with its bow here.</summary>
     public double StretchEnd;
     public bool Stack;
+    /// <summary>n6 round 9: the level the proof gave this map (TownRiverHarbour.Lay): Whole, Stack, or Solo (one boat on
+    /// the map at a time). A new town is only ever given a Whole map (Main's seed is drawn again); Stack and Solo keep
+    /// towns saved before playable.</summary>
+    public RiverLevel Level;
     /// <summary>n6 round 9: the mover's line per kind (Town.LineAt), and the last row of the stretch where it hugs the far bank.</summary>
     public double[][] LineX = Array.Empty<double[]>(), LineS = Array.Empty<double[]>(), LineRaw = Array.Empty<double[]>();
     public double LieBottom;
@@ -113,6 +120,18 @@ public sealed class RiverPlan
 
 public static class TownRiverPlanner
 {
+    /// <summary>n6 round 9: a new town's seed: drawn from draw (not avoid) until its river plan is Whole, so a new player
+    /// never gets a Stack or Solo landing (those keep towns saved before playable; their pacing was not tuned).</summary>
+    public static int DrawWholeSeed(Func<int> draw, int avoid)
+    {
+        while (true)
+        {
+            int seed = draw();
+            if (seed == avoid) continue;
+            if (Build(TownPlanner.Build(seed)).Level == RiverLevel.Whole) return seed;
+        }
+    }
+
     public static RiverPlan Build(TownPlan tp)
     {
         var map = tp.Map;
