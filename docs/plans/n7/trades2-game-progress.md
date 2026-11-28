@@ -46,6 +46,20 @@ Branch `wt/n7-trades2-game` (worktree `build/wt/n7-trades2-game`), made from the
 | `LayoutFixture` "Person/Trade" | " · Carrier" | " · Shepherd" | the longest trade on the title now |
 | `LayoutFixture.Apply` | every fixture label and its parent made visible | the Trades card's labels get their texts but keep their visibility | a closed trade's line or a compact cell's name must not be forced on screen; the worst case is shown by `ShowEveryTrade` instead |
 
-## Results
+## Results, round 1 (10:20-10:25 UTC, `wt/n7-trades2` merged at `c924c80`, each timing check under the heavy-run lock, one take each)
 
-(filled in as the checks run; see below)
+- game build: `Build succeeded. 0 Warning(s) 0 Error(s)`
+- game-trades: 60 `TRADES PASS hintframe=2264B bytes=479 caps=7x38u caps-small=7x32u tags=3 tagstarts=0.05/0.53/1.05 fps=60 villagers=28 headstep=0.17 alphastep=0.17 frames=2341`; 30 `bytes=672 caps=7x38u caps-small=7x32u ... headstep=0.32 alphastep=0.33 frames=1166`; 120 `bytes=383 ... headstep=0.08 alphastep=0.08 frames=4694`
+- game-layout (before the rules merge, 09:44; to be rerun): `LAYOUT PASS ... states=36 canvases=8 checks=100093 failures=0 loud<=2 quiet<=3 made=42 notmade=6 level=28`; forms: `1920x1080@80:7f 1920x1080@100:7f 1920x1080@150:7f 1280x720@80:7f 1280x720@100:7f 1280x720@150:7c 1366x768@100:7f 2560x1440@100:7f`
+- game-ink: `ASSET AUDIT PASS ... villagers-group=0.349 villagers-six-trades=0.360`
+- game-river: `RIVER PASS ... boats=790 cargo=485 ... level=28 villagers=35`
+- game-work-places: three `WORK PLACES PASS` (60 `sails=0.250/0.800/1.305 frames=327/60/15`)
+- game-town: `TOWN PASS ... level=6 bought=50 ... staged-millers=26 ... hand=A fourth hand at the field drive=met`
+- game-playthrough: `PLAY PASS charter=34.5min buys=201 paves=24 extends=14 bells=78 clicks=200 keys=107`
+- game-perf: `PERF PASS` (largest frame 8200 B at 1x and 8x)
+- game-motion: run 1 (10:22, load 12-17 from other builders' unlocked test runs) failed CPU gates: 60 `FAIL: enter-on-lettering: frame 87 took 6.80 ms of CPU (gate 6)`, 30 `FAIL: note-clicked: frame 146 took 7.94 ms of CPU (gate 6)`, 120 `MOTION PASS`; run 2 under the lock (10:23): `MOTION PASS ... alloc-max=5904B cpu-max=5.04ms` (60), `4.94ms` (30), `5.27ms` (120), `MOTION RATES PASS`. No allocation failure.
+- game-people: `PEOPLE RATES PASS` (60 `picked=21/21 passpairs=15165 sidefails=0 flicker=0 bytes=555`)
+- game-work: `WORK RATES PASS` (60 `pairs=371 ... reapers=26156 bytes=433`)
+- game-save: `SAVE PASS autosave-clock=0.67/0.67s background save 10009 bytes, identical`
+- game-settings: `SETTINGS PASS ... fits(2 sizes x 3 interface sizes x 4 sections)`
+- game-readout: `READOUT PASS ... cost at 60 fps 27.3 us/frame (gate 50), 21 B/frame (gate 300)`

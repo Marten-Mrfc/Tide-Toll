@@ -75,7 +75,8 @@ public static class LayoutFixture
             if (path == "Line/Box/Text") hud.FitLineFor(text);
             // n7 step 3: the Trades card's lines and cells show as their form and the open trades say (a closed trade's
             // line, or a name in the compact form, is not made visible).
-            if (path.StartsWith("Trades/")) continue;
+            // The word "Trade" before the caps likewise: the card drops it when the caps need the line.
+            if (path.StartsWith("Trades/") || path == "Person/TradeLabel") continue;
             l.GetParent<Control>().Visible = true;
             l.Visible = true;
         }
