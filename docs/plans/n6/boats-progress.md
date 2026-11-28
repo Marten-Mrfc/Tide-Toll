@@ -815,8 +815,9 @@ seed 9 17 + 5 (a strip one or two cells wide along the far bank opposite the low
 - **The stack** (5 maps of 100): as the lead set it; a boat bound for the lower berth while the upper one's boat is
   ready to go comes to post 0 instead if it is free.
 - **Speed**: `TownRulesRiver.OpenRiverSpeed` 3.75 cells a second below the landing stretch (a quarter over
-  `BoatSpeed`, item 2), along the line (where it runs aslant the rows go by more slowly); the easing and the landing
-  stretch unchanged.
+  `BoatSpeed`, item 2), meant along the line (where it runs aslant the rows go by more slowly); the easing and the
+  landing stretch unchanged. (Corrected 17:30: the slope is read over one row's chord of the line, so on a segment that
+  bends inside that row a boat runs up to about 1.15 times the speed along the line; see "The seed-3 step" below.)
 - A loaded town is settled on its first tick (`SettleBoats`): only states this rule cannot make are changed.
 
 ### Stage 2: the rule running (`TownBoatTrafficTests`, seeds 1 to 10 and 19 (a stack map), both buyers, whole ages)
@@ -1060,3 +1061,42 @@ Run by me, timing checks under `tools/with-heavy-lock.sh`:
 - `StackAllows` is a pure test now; the stack's retargeting is `StackRetarget`, done before it (same play, tick for
   tick). Reasons given at `BoatLength`, `BoatHalfBeam`, `BoatAccel`, `BoatBrake`, `BoatSideways`; `TollStep`'s comment
   has the final 5.3 %. `AGENTS.md`: `game-boats` and the boats' rule.
+
+### The seed-3 step (17:12 to 17:40 UTC; `wt/n6-boats-fix`)
+- game-boats on seed 3 (the pool map C11 added, never run before): "boat 0 stepped 0.294 cells in 0.067 s" against the
+  bound 0.287. The drawn boat is the simulation's; the step is the simulation's own. Cause: `TopSpeed` divides the speed
+  by the line's slope over one row's chord; the line is straight between samples every 0.25 rows, and where it bends
+  inside that row the segment a boat is on is steeper than the chord, so along the line it runs faster. Fastest along
+  the line below the stretch (a static pass every hundredth of a row at the tick): seed 1 rowboat 4.18, barge 4.29;
+  seed 3 4.20 and 4.30 (row 111.25: segment slope -0.864, chord -0.573); seed 19 4.17 and 4.08 cells a second
+  (OpenRiverSpeed 3.75). The lead's ruling: keep today's play; the comments say what it does.
+- Test table: `BoatsTest`'s step bound. Old: a frame's step at most (OpenRiverSpeed + 0.25) x dt + 0.02 cells. New: at
+  most (OpenRiverSpeed x bend + 0.25) x dt + 0.02, where bend is this map's worst ratio, over both kinds' lines below
+  the landing stretch, of the line's length per row on its segment to its length per row on the one-row chord
+  (`LineBend`, from the line itself), and bend must stay under 1.2 (a line that bends harder fails). Why: the old bound
+  assumed the speed along the line was exactly OpenRiverSpeed, which the rule does not give on a bend.
+
+### Next (waiting for the owner's word)
+- The arc-length step: a boat's step along its line by the line's own length on the segments it crosses (a few lines in
+  `MoveAlong`/`TopSpeed`), so the speed along the line is exactly the rule's; changes the pins and the pacing (`bands`
+  once). The fastest speeds it would remove are in the table above.
+- The swing-round: boats turning bow first at a turning place (the disc of the hull's half-diagonal and the margin, 1.22
+  and 1.92 cells), a basin carved for the barge by the pool's rules; measured but not built (`wt/n6-boats-build`
+  df51044, work in progress: the 5000-seed counts never ran; 200 seeds with an early search, unverified: rowboat
+  200 in the stretch, barge 199 in it and 1 below).
+
+### The motion frame (game-motion at 30 fps; not found, for whoever takes it next)
+- "tab-turned-back: frame 5 allocated 276536 bytes (gate 8192), 276208 B in (input, the engine, the test)": exactly
+  these bytes every time, so a one-time lazy initialisation, not something growing.
+- Only with this branch's four game-test files in the assembly (BoatsTest.cs, BoatStrips.cs, RiverTest.cs,
+  AssetAudit.InkCheck.cs and their scenes): main 6 of 6 pass; main with every other group of this branch 0 allocation
+  failures in 8; with the four as well 13 failures in 14. Each of the four alone over the rest passed 2 of 2; all four
+  together not run apart from "all".
+- The first run in a fresh checkout always passes; later runs in the same checkout fail two in three: look at what a run
+  leaves on disk (the profile is wiped of files only; the project's .godot folder; caches).
+- Not the autosave: the driver is paused, no save began or ended within four frames, nothing on the worker (counters on
+  TownSaver around the frame); the motion town's save is 10145 B on main, 10151 B here.
+- Start-up warm-ups in `Main._Ready` (Assembly.GetType on GodotSharp and on the game assembly) did not help. Tracing
+  inside the test hides it: an EventListener for the runtime's allocation ticks, or reflection over Godot's
+  DisposablesTracker, set up in the test, and it passes every time.
+- The copies are under `build/wt/n6-boats-build/build/rb-*` (rb-all, rb-notests, rb-none, rb-t*, rb-fa/fb).

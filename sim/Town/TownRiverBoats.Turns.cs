@@ -206,7 +206,9 @@ public sealed partial class Town
     /// landing stretch (it loses the difference at BoatBrake as it comes in), each along the line.</summary>
     private double TopSpeed(BoatState b)
     {
-        // (along the line itself: where it runs aslant the boat's way down the rows is less by the line's slope)
+        // (meant along the line: where it runs aslant the boat's way down the rows is less by the line's slope. The slope is
+        // read over one row's chord, so on a segment of the line that bends inside that row a boat runs up to about 1.15
+        // times this along the line (seeds 1 to 19 measured; game-boats bounds a frame's step by the map's own ratio))
         double v = InStretch(b) ? TownRulesRiver.BoatSpeed : TownRulesRiver.OpenRiverSpeed;
         double s = LineX(b, b.Y + 0.5) - LineX(b, b.Y - 0.5);
         return v / Math.Sqrt(1 + s * s);
