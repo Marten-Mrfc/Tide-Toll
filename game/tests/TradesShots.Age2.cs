@@ -127,6 +127,21 @@ public partial class TradesShots
             if (t.Villager(i).Trade == Trade.Boat) porters++;
         }
         GD.Print($"TRADES SHOTS street {moment}: carriers {carriers}, porters {porters} within 8 cells of the middle");
+        // A carrier and a porter at true size, each the one nearest the street's middle, cropped and drawn 3 x (the
+        // pair the asset builder named hardest to tell apart).
+        foreach (var (tr, nm) in new[] { (Trade.Water, "carrier"), (Trade.Boat, "porter") })
+        {
+            int best = -1; float bd = float.MaxValue;
+            for (int i = 0; i < Math.Min(n, TownVillagers.Capacity); i++)
+            {
+                if (t.Villager(i).Trade != tr) continue;
+                var sp = vil.ScreenOf(Main.Rig, i);
+                if (!GetViewport().GetVisibleRect().Grow(-80).HasPoint(sp) || Main.Hud.OverInterface(sp)) continue;
+                float d = vil.FeetLocal(i).DistanceTo(at);
+                if (d < bd) { bd = d; best = i; }
+            }
+            if (best >= 0) Crop2($"t2-street-{moment}-{nm}", vil.ScreenOf(Main.Rig, best), 160, 90, 3);
+        }
     }
 
     private void Column2(string name, int scale = 1)
