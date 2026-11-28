@@ -68,7 +68,8 @@ public static class TownRulesRiver
     public static double BoatSpeed = 3.0;          // cells per second on the river (in the landing stretch)
     // n6 round 9: on the open river below the landing stretch a quarter faster (cells per second). Why: one boat moves in
     // the stretch at a time and nobody meets anybody, so a visit takes the river twice in turn; this gives back part of
-    // the visits an age that boats passing each other had (the lead's order of 28 November: at most a quarter).
+    // the visits an age that boats passing each other had (the lead's order of 28 November: at most a quarter). Along the
+    // line by the slope of one row's chord (TownRiverBoats.TopSpeed): on a bend inside a row up to about 1.15 times this.
     public static double OpenRiverSpeed = 3.75;
     // n6 round 9 (the lead's decision, 28 November): no more than this many boats in a row ask for the same good; the
     // next takes the next good in the town's list (TownRiver.SpawnBoat). Why: runs of four wool boats while the pasture

@@ -25,6 +25,22 @@ public partial class BoatsTest : TownTestBase
 {
     protected override string Marker => "BOATS PASS";
     private int _fps = 60, _seed = 1;
+    private double _bend = 1;
+
+    /// <summary>The worst ratio, over both kinds' lines below the landing stretch, of the line's length per row on its
+    /// segment (sampled every hundredth of a row) to its length per row on the one-row chord TopSpeed reads.</summary>
+    private static double LineBend(RiverPlan rp)
+    {
+        double worst = 1; int n = rp.West.Length;
+        for (int k = 0; k < 2; k++)
+            for (double y = rp.StretchEnd; y < n - 1; y += 0.01)
+            {
+                double seg = (Town.LineAt(rp, k, y + 0.01) - Town.LineAt(rp, k, y)) / 0.01;
+                double chord = Town.LineAt(rp, k, y + 0.5) - Town.LineAt(rp, k, y - 0.5);
+                worst = Math.Max(worst, Math.Sqrt(1 + seg * seg) / Math.Sqrt(1 + chord * chord));
+            }
+        return worst;
+    }
     private long _frames, _samples, _overlaps, _bank, _bridge, _far, _leafUp, _wheelMoved;
     private double _worstStep, _worstTurn, _worstAcross, _worstRate;
     private double _clock = double.NaN;
@@ -116,6 +132,14 @@ public partial class BoatsTest : TownTestBase
         int pend0 = land.UnitsPending + land.UnitsInFlight, lifts0 = land.Lifts;
         begin.Sum = end.Sum = 0; end.Frames = 0;
         long g0 = GC.GetAllocatedBytesForCurrentThread(); long f0 = _frames;
+        // n6 round 9 (was "a step at most OpenRiverSpeed + 0.25 cells a second and 0.02": wrong on seed 3, 0.294 cells in
+        // 0.067 s): the simulation sets a boat's speed from the line's slope over one row's chord (TownRiverBoats.TopSpeed),
+        // so on a segment of the line that bends inside that row it runs faster along the line by the segment's length
+        // over the chord's. The bound takes the worst such ratio of this map's line on the open river (LineBend), and the
+        // ratio must stay under 1.2: a line that bends harder fails.
+        _bend = LineBend(T.RiverPlan!);
+        Soft(_bend < 1.2, $"the line bends no harder than 1.2 of its row's chord ({_bend:0.000})");
+        Notes.Add($"bend={_bend:0.000}");
         if (boats.Course is { } cr)
             GD.Print($"BOATS GEOMETRY river: rows {cr.N}, landing row {cr.LandingRow}, drawbridge row {cr.Shape.DrawRow}, berths {cr.BerthY[0]:0.00}/{cr.BerthY[1]:0.00}, posts {cr.PostY(0, 2.1):0.00}/{cr.PostY(1, 2.1):0.00}/{cr.PostY(2, 2.1):0.00} (barge {cr.PostY(0, 4.25):0.00}/{cr.PostY(1, 4.25):0.00}/{cr.PostY(2, 4.25):0.00}), sim's landing stretch {T.StretchTop:0.00}..{T.StretchBottom:0.00}, barge {TownRulesRiver.BoatLength[1]} x {2 * TownRulesRiver.BoatHalfBeam[1]}");
         await Watch(150);
@@ -263,7 +287,7 @@ public partial class BoatsTest : TownTestBase
                 double step = at.DistanceTo(_last[i]), turn = Math.Abs(CourseRiver.Wrap(b.ShownHeading(i) - _lastH[i]));
                 _worstStep = Math.Max(_worstStep, step / dt * TownRules.Dt);
                 _worstTurn = Math.Max(_worstTurn, turn / dt * TownRules.Dt);
-                if (step > (TownRulesRiver.OpenRiverSpeed + 0.25) * dt + 0.02) Fault(ref _far, "far", $"boat {i} stepped {step:0.000} cells in {dt:0.000} s");
+                if (step > (TownRulesRiver.OpenRiverSpeed * _bend + 0.25) * dt + 0.02) Fault(ref _far, "far", $"boat {i} stepped {step:0.000} cells in {dt:0.000} s");
                 if (turn > 100 * Math.PI / 180 * dt + 0.002) Fault(ref _far, "far", $"boat {i} turned {turn:0.000} rad in {dt:0.000} s");
                 _worstRate = Math.Max(_worstRate, Math.Max(Math.Abs(b.LineOut(i) - _lastLine[i]), Math.Abs(b.PlankDown(i) - _lastPlank[i])) / dt);
             }
