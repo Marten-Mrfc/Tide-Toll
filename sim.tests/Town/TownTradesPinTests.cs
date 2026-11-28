@@ -6,8 +6,9 @@ namespace TideToll.Sim.Tests.Town;
 
 /// <summary>Trades (n7 step 2): with the town's filling off and every villager a Helper, a run is tick for tick the run
 /// before trades existed. The hashes were recorded on the main branch (70922b8) before any trade rule was written.
-/// n6 round 9 (the boats, 28 November): recorded anew once, when the boats' simulation was final (the harbour pool, boats
-/// that take turns and follow one another, the 3.5-cell barge, TollStep 0.26): the runs play eight minutes of the second
+/// n6 round 9 (the boats, 28 November): recorded anew when the boats' simulation was final, merged with the second age's
+/// trades (the harbour pool, boats that take turns and follow one another, the 3.5-cell barge, the open river a quarter
+/// faster, TollStep 0.26; an intermediate recording on the branch was superseded): the runs play eight minutes of the second
 /// age, so the boats move them. Up to the commit before the boats' this pin proved "trades off changes nothing"; from the
 /// boats' commit on it pins the boats' new play as well. Old hashes: 23405C6D2BFF08FF, 720BAB93E8574BC7, EC5C8EFC433BE9D2,
 /// 24C2446B81552C58, 8D58F95A19B63546, CD1BBC535FF89E58.</summary>
@@ -79,12 +80,12 @@ public class TownTradesPinTests
     }
 
     [Theory]
-    [InlineData(1, BotKind.Payback, "26C61CCB02C570A6")]
-    [InlineData(2, BotKind.Payback, "466D6C176C2322BC")]
-    [InlineData(3, BotKind.Payback, "73F0C5A1FDC94323")]
-    [InlineData(1, BotKind.Cheapest, "17ECFD5330FE1506")]
-    [InlineData(2, BotKind.Cheapest, "40176A9FA409CE54")]
-    [InlineData(3, BotKind.Cheapest, "53E1168EED053735")]
+    [InlineData(1, BotKind.Payback, "59B5C0175500347A")]
+    [InlineData(2, BotKind.Payback, "1A932B560EF3A8C6")]
+    [InlineData(3, BotKind.Payback, "18C093D32FFA87B0")]
+    [InlineData(1, BotKind.Cheapest, "D9ED802866C9E5FC")]
+    [InlineData(2, BotKind.Cheapest, "DA68579DF348457D")]
+    [InlineData(3, BotKind.Cheapest, "EDDEE26F02DC70A0")]
     public void WithTradesOffARunIsTheRunBeforeTrades(int seed, BotKind kind, string want)
     {
         Assert.Equal(want, RunHash(seed, kind, true));

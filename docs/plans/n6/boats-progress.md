@@ -794,3 +794,108 @@ in a bank, nobody under the leaf, 7 boats come.
 the pool dark blue, cells the pool may not take grey, the quay's face brown, a barge (red) and a rowboat (white) at each
 berth and post 0, the barge's line blue and the rowboat's green. Seed 1 needs no pool; seed 3 5 + 3 cells, seed 6 7 + 6,
 seed 9 17 + 5 (a strip one or two cells wide along the far bank opposite the lower berth).
+
+## Round 9, stages 2 to 4 (from 10:05 UTC)
+
+### The rule as it stands (simulation; `TownRiverBoats.cs`, `TownRiverBoats.Turns.cs`, `TownRiverBoats.Load.cs`)
+- **Nobody meets anybody** (the lead's order of 28 November, item 1): the river has a direction. While a boat is under
+  way coming in, no boat starts out, and the other way round. Boats going the same way follow one another on the line,
+  at least `Town.FollowGap` (1.0 row) of clear water behind the boat ahead (two coming in, one for each free place; or
+  two going out).
+- **The landing stretch** (three rows above the upper berth's barge to half a row below post 0's barge): one boat
+  moves in it at a time, the holder of `RiverState.ReachHolder` (saved as before): sideways to or from a place, along
+  the line past the boats lying there. A boat coming in waits on the line with its bow at the stretch's lower end;
+  the first of two coming in is bound for the upper place. The holder gives it back when it lies at its place, or
+  (going out) when its hull is below the stretch.
+- **Going out before coming in**: while a boat wants out, no new boat comes and no boat lying at a waiting place
+  moves on; a boat already on the river coming in comes on in (the one going out waits for it).
+- **Waiting places**: post 0, and, while the quay has only one berth (and its berths are not a stack), the second
+  berth's place, where a boat waits alongside without loading; it takes that berth when it is bought. (Without it the
+  first minutes of the age had a third fewer boats: with one berth only two boats fitted on the river.)
+- **The stack** (5 maps of 100): as the lead set it; a boat bound for the lower berth while the upper one's boat is
+  ready to go comes to post 0 instead if it is free.
+- **Speed**: `TownRulesRiver.OpenRiverSpeed` 3.75 cells a second below the landing stretch (a quarter over
+  `BoatSpeed`, item 2), along the line (where it runs aslant the rows go by more slowly); the easing and the landing
+  stretch unchanged.
+- A loaded town is settled on its first tick (`SettleBoats`): only states this rule cannot make are changed.
+
+### Stage 2: the rule running (`TownBoatTrafficTests`, seeds 1 to 10 and 19 (a stack map), both buyers, whole ages)
+All 22 runs and the version 3 save pass, every tick, rigid hulls: never boats under way both ways, never two moving in
+the landing stretch, no two hulls closer than 0.10 each side, no hull in a bank or on the quay's face, nobody under a
+lowered leaf, no villager on the span over a hull. Longest wait for a right of way: 12.3 to 66 s on seeds 1 to 10
+(bound 90 s; the boats' patience 120 s and more); on seed 19 (a stack) 125 and 140 s (bound 90 + 210: the upper
+berth's boat waits for the lower one's stay, which the stack means). Up to three boats under way at once (following).
+
+Tests replaced (old, new, why):
+- `BoatsTakeTurnsAndNeverOverlap` / `RigidHullsNeverTouch` (seeds 1 to 5; "never two under way in the reach", bending
+  hulls, rigid hulls touching) -> `BoatsTakeTurnsAndNeverTouch` (seeds 1 to 10 and 19): "never boats under way both
+  ways", "never two moving in the landing stretch", rigid hulls at least the margin apart, every hull in the water.
+  Why: the lead's rule (no passing under way; the river's direction; following allowed); stricter on hulls.
+- `ATownSavedBeforePlaysOnWithoutOverlaps` -> `ATownSavedBeforePlaysOn`: the same checks as above on the v3 save.
+- `TheWaitingPlacesLieBelowTheDrawbridgeAndApart` -> `ThePlacesLieWhereTheyShould`: post 0 below the drawbridge and on
+  the map, berths a barge's length apart (one post now).
+- `TownRiverPlanTests`: "waiting places a barge's length apart" -> "the waiting slots are all post 0" (one post);
+  "the gate on the map" -> "post 0 on the map" (no gate).
+- `TownTradesPinTests`: the six hashes recorded anew on the final merged state (the comment says why and keeps the
+  old ones).
+
+Added: `TownBoatProofTests` (the proof, 1 to 10 asserted, 1 to 100 counted), `TownBoatProofReport`,
+`TownHarbourTests` (the pool takes nothing a save holds; what blocks the stack maps).
+
+### Stage 3: the pacing (merged with the second age's trades, `a24225b`; `bands` before = the main branch as it is)
+Boats an age (40 runs, four bots, seeds 1 to 10): before 21.6 come, 10.5 filled, 8.9 short, landing coin 686 676,
+toll coin 40 856; after 21.8 come, 10.4 filled, 9.0 short, landing coin 628 345 (-8.5 %), toll coin 38 540. The
+landing's share by the middle of the age: mean 0.710 before, 0.734 after; its nearest run fails (below).
+
+| second-age band | before (main) | after |
+| --- | --- | --- |
+| age 20-35 min, buyers (ceiling) | seed 9 cheapest first 29.64 min, 15.3 % | seed 8 cheapest first 32.90 min, 6.0 % |
+| age 20-35 min, buyers (floor) | seed 5 random affordable 20.53 min, 2.7 %  thin | seed 1 best payback first 22.57 min, 12.9 % |
+| crossing wait <= 240 s | seed 8 cheapest first 141 s, 41.1 % | seed 4 cheapest first 165 s, 31.2 % |
+| drawbridge to seal >= 3.5 min | seed 2 cheapest first 4.97 min, 41.9 % | seed 5 cheapest first 4.83 min, 37.9 % |
+| each crossing carries more | seed 1 cheapest first, 100.0 % | seed 1 cheapest first, 100.0 % |
+| ford crossings, all runs >= 300 | 776, 158.7 % | 919, 206.3 % |
+| ford high-water wait, all runs >= 1000 | 7912, 691.2 % | 10576, 957.6 % |
+| ford only >= 2 min | seed 2 best payback first 2.98 min, 49.2 % | seed 2 best payback first 2.83 min, 41.3 % |
+| ford used on seeds >= 4 | 9, 125.0 % | 9, 125.0 % |
+| landing share >= 1/3 | seed 9 cheapest first 0.446, 33.9 % | seed 8 cheapest first 0.297, -10.8 %  FAIL |
+| map gap <= 210 s | seed 1 best payback first 170 s, 19.0 % | seed 7 cheapest first 152 s, 27.6 % |
+| nothing affordable <= 60 s | seed 6 cheapest first 40 s, 32.5 % | seed 6 cheapest first 51 s, 15.0 % |
+| purchases a minute >= 2 | seed 9 cheapest first 5.50, 175.0 % | seed 9 cheapest first 4.88, 144.2 % |
+| saver buys every new kind (misses) | seed 1 saver 0, 0.0 %  thin | seed 1 saver 0, 0.0 %  thin |
+| seal (every run) | seed 1 cheapest first, 100.0 % | seed 1 cheapest first, 100.0 % |
+| toll steps back, all runs >= 1.0 | spent 983975 earned 1076250, 9.4 % | spent 983975 earned 1022580, 3.9 % |
+| toll steps back, single run >= 0.35 | seed 4 cheapest first spent 24599 earned 17250, 100.4 % | seed 3 best payback first spent 24599 earned 17160, 99.3 % |
+| tolls before seal >= 2 | seed 2 cheapest first 3, 50.0 % | seed 1 best payback first 3, 50.0 % |
+
+First age: every band identical (the bands' first-age lines are byte for byte the same; nothing of the first age moved).
+
+- `TownRulesRiver.TollStep` 0.25 -> 0.26 (reason at the constant): "toll steps back, all runs" was -2.1 % with the
+  boats alone; now 3.9 % after the merge.
+- `LevelMinutesScale` not touched: the seal moved +1.0 to +1.3 minutes a bot mean; the floor's nearest run now has
+  12.9 %, the ceiling's 6.0 % (seed 8 cheapest 32.90 of 35).
+- **Not passing: "landing share >= 1/3"**: seed 8 with the cheapest bot, 0.297 (-10.8 %; before 0.46). Seed 8 is
+  the longest river (the landing at row 24, the mouth at 128: a visit takes the river twice in turn), and its boats
+  4 to 7 wanted wool before the pasture could be reached (a boat moored 150 s for 4 of 138); the sum of what comes in
+  mid-age is lower. Levers I may not use: prices, wants, pay, patience, BoatGap, the band. Following (item 1) and the
+  quarter on the open river (item 2) are in; the second waiting place at the quay brought the count back. What would
+  give it: a faster open river than a quarter, or the stretch released earlier for a boat going out; that is the
+  lead's choice. `sim.tests`: 347 of 348, the one failure this band's test (`TheLandingEarnsAThirdOfAllCoinByTheMiddleOfTheAge`).
+- Room left for one more pass: the age's ceiling 6.0 % (2.1 minutes), its floor 12.9 %, the tolls 3.9 %.
+
+### Stage 4: the drawing follows
+- `RiverBoats.cs`: the drawn boat is the simulation's: its place between its last two ticks (to 0.0000 cells; the
+  same at 30, 60, 120), its hull's heading from `Town.BoatHullDir` with the bow up-river turned at most 100 degrees a
+  second; a boat going out drops down astern. Lengths and beams are the simulation's. The course object only carries
+  the banks (pool included), the berths and the post as the simulation has them; the old follower carries the pose for
+  the boat's life on the water and the landing (`BoatFollower.Mirror`).
+- The pool drawn: `TownGround.Pool.cs` and the ground shader's `pool_tex` / `pool_k` (the far water edge per row,
+  eased in over 2.5 s when the second age's plan appears; at once in a loaded town).
+- The barge rebuilt as a slim river barge (`assets/src/models/barge.py`, 7.0 by 1.9 m: the simulation's 3.5 by 1.0
+  cells at scale 1; ledger row updated, `check-ledger` 0 problems). game-ink's ceiling for the barge (0.32) first
+  failed at 0.41 (a small model, the same line width): leeboards, coamings, tiller, pennant and small fittings taken
+  off: 0.318.
+- `game-boats` (`BoatsTest`): old "within 1.7 cells across of the river's middle" -> new "within 0.01 cells of the
+  simulation's place" (the drawn boat is the simulation's); the geometry line prints the landing stretch; the watch
+  goes on (up to 2700 s more, the same at every rate) until it meets two barges on the river at once (the scene; boats
+  take turns now, so it comes later). Barges ship their sweeps from eight rows before the landing stretch.
