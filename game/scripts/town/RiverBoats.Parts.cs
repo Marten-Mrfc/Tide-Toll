@@ -4,7 +4,7 @@ using TideToll.Sim.Town;
 
 namespace TideToll.Game;
 
-/// <summary>The boats' parts as built once (hulls, crew, cargo in the hold, the wake's V): round 4 and n3, with the
+/// <summary>The boats' parts as built once (hulls, crew, cargo in the hold; the wake is RiverBoats.Wake.cs): round 4 and n3, with the
 /// night-6 oars as parts of their own (rowboat.glb nodes oar-l, oar-r, swept by RiverBoats.Life.cs).</summary>
 public partial class RiverBoats
 {
@@ -72,26 +72,25 @@ public partial class RiverBoats
         _cargoGood[i] = g;
     }
 
-    private static CylinderMesh? _rollMesh;
+    private static BoxMesh? _baleMesh, _tieMesh;
 
-    /// <summary>After the review (n3 RV): cloth in a hold is plain rolled bolts (style sheet section 6): Brick cylinders laid
-    /// across the hold, two to a row, no stripe (the carried cloth's Limewash stripe read as a second awning on a barge).</summary>
+    /// <summary>n6 round 10 (review r9 item 10: "cloth no longer looks like bales"): cloth in a hold is baled: a Brick bale
+    /// tied twice with Soot brick cord, two to a row across the hold, so a hold of cloth fills like a hold of sacks.</summary>
     private void SetClothRolls(int i, bool barge)
     {
-        _rollMesh ??= new CylinderMesh
-        {
-            TopRadius = 0.24f, BottomRadius = 0.24f, Height = 0.95f, RadialSegments = 8, Rings = 1,
-            Material = new StandardMaterial3D { AlbedoColor = Palette.Brick, Roughness = 1f },
-        };
+        _baleMesh ??= new BoxMesh { Size = new Vector3(0.52f, 0.42f, 0.7f), Material = Palette.Matte(Palette.Brick) };
+        _tieMesh ??= new BoxMesh { Size = new Vector3(0.56f, 0.46f, 0.07f), Material = Palette.Matte(Palette.SootBrick) };
         float sc = barge ? 1f : 0.7f;
-        float deck = barge ? 0.8f : 0.25f, zc = barge ? -0.35f : 0.1f, dzr = barge ? 0.75f : 0.5f, dxc = barge ? 1.05f : 0.72f;
+        float deck = barge ? 0.72f : 0.25f, zc = barge ? -0.1f : 0.1f, dzr = barge ? 0.85f : 0.55f, dxc = barge ? 0.58f : 0.6f;
         for (int k = 0; k < CargoSlots; k++)
         {
             int col = k % 2, rowk = k / 2;
-            var m = new MeshInstance3D { Name = "Cargo" + k, Mesh = _rollMesh, Visible = false };
+            var m = new MeshInstance3D { Name = "Cargo" + k, Mesh = _baleMesh, Visible = false };
             m.Scale = Vector3.One * sc;
-            m.Rotation = new Vector3(0, 0, MathF.PI / 2f);   // lying across the hold (along the boat's X)
-            m.Position = new Vector3((col - 0.5f) * dxc, deck + 0.24f * sc, zc + (rowk - 1f) * dzr);
+            m.Rotation = new Vector3(0, ((k * 37) % 5 - 2) * 0.04f, 0);
+            m.Position = new Vector3((col - 0.5f) * dxc, deck + 0.21f * sc, zc + (rowk - 1f) * dzr);
+            for (int t = -1; t <= 1; t += 2)
+                m.AddChild(new MeshInstance3D { Name = "Tie", Mesh = _tieMesh, Position = new Vector3(0, 0, t * 0.2f) });
             _float[i].AddChild(m);
             _cargo[i][k] = m;
         }
@@ -105,50 +104,5 @@ public partial class RiverBoats
         man.Scale = Vector3.One * (barge ? 0.95f : 0.8f);
         man.Position = barge ? new Vector3(0.4f, 0.75f, -3.6f) : new Vector3(0, 0.15f, -1.45f);
         return man;
-    }
-
-    private static ArrayMesh? _wakeMesh;
-
-    /// <summary>Night 6: a V of broken water from the bow back past the stern, flat on the water: two arms, each a
-    /// strip that is brightest at its inner edge and fades outward and aft, and a pale furrow behind the stern. It
-    /// is drawn for a 4 m boat moving toward +Z (origin at the bow); RiverBoats scales it with speed and fades it.</summary>
-    private static ArrayMesh WakeMesh()
-    {
-        if (_wakeMesh != null) return _wakeMesh;
-        var st = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
-        float y = 0.06f;
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float aa, float ab, float ac, float ad)
-        {
-            var p = Palette.Paper;
-            st.SetColor(new Color(p, aa)); st.AddVertex(a);
-            st.SetColor(new Color(p, ab)); st.AddVertex(b);
-            st.SetColor(new Color(p, ac)); st.AddVertex(c);
-            st.SetColor(new Color(p, aa)); st.AddVertex(a);
-            st.SetColor(new Color(p, ac)); st.AddVertex(c);
-            st.SetColor(new Color(p, ad)); st.AddVertex(d);
-        }
-        const int seg = 6;
-        for (int s = -1; s <= 1; s += 2)
-            for (int k = 0; k < seg; k++)
-            {
-                float u0 = k / (float)seg, u1 = (k + 1) / (float)seg;
-                // inner edge from the bow's shoulders out along 20 degrees; the strip widens aft
-                float z0 = 1.6f - 9f * u0, z1 = 1.6f - 9f * u1;
-                float x0 = s * (0.55f + 3.0f * u0), x1 = s * (0.55f + 3.0f * u1);
-                float w0 = 0.25f + 0.9f * u0, w1 = 0.25f + 0.9f * u1;
-                float a0 = 0.8f * (1 - u0), a1 = 0.8f * (1 - u1);
-                Quad(new Vector3(x0, y, z0), new Vector3(x1, y, z1), new Vector3(x1 + s * w1, y, z1), new Vector3(x0 + s * w0, y, z0), a0, a1, 0, 0);
-            }
-        // the furrow: a pale band behind the stern, fading aft
-        Quad(new Vector3(-0.35f, y, -2.2f), new Vector3(-0.2f, y, -6.5f), new Vector3(0.2f, y, -6.5f), new Vector3(0.35f, y, -2.2f), 0.55f, 0f, 0f, 0.55f);
-        var mesh = st.Commit();
-        mesh.SurfaceSetMaterial(0, new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-        });
-        _wakeMesh = mesh;
-        return mesh;
     }
 }

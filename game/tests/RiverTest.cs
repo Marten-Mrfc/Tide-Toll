@@ -210,8 +210,12 @@ public partial class RiverTest : TownTestBase
             // jumps 3.7 s at a time (the follower steps through each jump, so the jump itself adds nothing). Round 5: the
             // simulation is the only place where a boat waits; no exemption.
             Check(lag <= (fo != null && fo.OutAt >= 0 ? 20.0 : len + 18.0), $"boat {i} along its course within the sheet's distance of the simulation ({lag:0.00} cells behind, {b.Phase}; drawn y {fo?.Y:0.00} v {fo?.Speed:0.00} astern {fo?.Astern} out {fo?.OutProgress:0.00}, sim y {b.Y:0.00} v {b.Speed:0.00}, t {T.Time:0.0})");
-            int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, b.Loaded / (double)b.Want));
-            Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {b.Loaded} of {b.Want}");
+            // n6 round 10 (was "cargo shown for Loaded of Want"): the hold shows what has landed in it; loads the
+            // simulation put aboard that still wait on the quay or hang in the crane's net are not yet in it.
+            int landed = b.Loaded - (b.Phase == BoatPhase.Moored ? Main.Boats.Landing.Unlanded(fo?.Berth ?? -1) : 0);
+            Check(landed >= 0 && landed <= b.Loaded, $"boat {i} landed {landed} of {b.Loaded} aboard");
+            int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, landed / (double)b.Want));
+            Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {landed} landed of {b.Loaded} aboard of {b.Want}");
             // Night 6: the floating label is gone; the berth's sign names the good of the boat at it.
             if (b.Berth >= 0 && b.Phase is BoatPhase.Arriving or BoatPhase.Moored)
                 Check(Main.Boats.Landing.SignText(b.Berth).StartsWith(b.Good.ToString()), $"berth {b.Berth}'s sign names its boat's good: " + Main.Boats.Landing.SignText(b.Berth));

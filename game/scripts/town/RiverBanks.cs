@@ -28,6 +28,10 @@ public static class RiverBanks
         int rows = map.RiverX.Length;
         float len = rows * Cell;
         var rng = new Random(rp.Seed * 7919 + 101);
+        // n6 round 10 (review r9 item 9): the far bank along the harbour pool is the pool's drawn edge (TownGround.PoolEdges):
+        // reeds stand on it at the pool's ends, none in front of the quay.
+        var pool = TownGround.PoolEdges(rp, map);
+        double qc = (rp.BerthY[0] + rp.BerthY[1]) / 2;
         var xf = new List<Transform3D>[Kinds.Length + 1];
         for (int k = 0; k < xf.Length; k++) xf[k] = new List<Transform3D>();
         foreach (int side in new[] { -1, 1 })
@@ -44,7 +48,10 @@ public static class RiverBanks
                     float zz = z + i * (0.75f + (float)rng.NextDouble() * 0.35f);
                     float off = off0 + ((float)rng.NextDouble() - 0.5f) * 0.7f;   // the row wanders a little
                     float x = CentreAt(map.RiverX, zz) + side * (half + off);
-                    if (!Clear(t, rp, x, zz, 0f)) continue;
+                    float pe = side > 0 ? TownGround.PoolEdgeAt(pool, zz) : 0f;
+                    if (pe > x - off) x = pe + Math.Max(0f, off);          // (on the pool's bank, never out in its water)
+                    bool far = side > 0 && pe > 0f;
+                    if (far ? Math.Abs(zz / Cell - qc) < 4.5 || !Clear(t, rp, x, zz, 0f, berths: false) : !Clear(t, rp, x, zz, 0f)) continue;
                     int kind = off < 0f ? 2 - rng.Next(2) : (i == 0 || i == n - 1 ? 0 : rng.Next(3));  // small at the row's ends
                     float s = 0.85f + (float)rng.NextDouble() * 0.3f;
                     var basis = Basis.FromEuler(new Vector3(0, (float)rng.NextDouble() * MathF.Tau, 0)).Scaled(Vector3.One * s);
@@ -56,7 +63,9 @@ public static class RiverBanks
                 {
                     float zz = z + 1.5f + (float)rng.NextDouble() * 1.5f;
                     float x = CentreAt(map.RiverX, zz) + side * (half + 0.2f + (float)rng.NextDouble() * 0.8f);
-                    if (Clear(t, rp, x, zz, 0f))
+                    float pe = side > 0 ? TownGround.PoolEdgeAt(pool, zz) : 0f;
+                    if (pe > 0f) x = Math.Max(x, pe + 0.2f);
+                    if (Clear(t, rp, x, zz, 0f) && !(pe > 0f && Math.Abs(zz / Cell - qc) < 4.5))
                     {
                         var basis = Basis.FromEuler(new Vector3(0, (float)rng.NextDouble() * MathF.Tau, 0)).Scaled(Vector3.One * (0.7f + (float)rng.NextDouble() * 0.6f));
                         xf[Kinds.Length].Add(new Transform3D(basis, new Vector3(x, 0, zz)));
@@ -91,7 +100,7 @@ public static class RiverBanks
     }
 
     /// <summary>True when (x, z) metres is clear of every crossing and lane, every plot, the berths and the landing.</summary>
-    private static bool Clear(Town t, RiverPlan rp, float x, float z, float pad)
+    private static bool Clear(Town t, RiverPlan rp, float x, float z, float pad, bool berths = true)
     {
         float cx = x / Cell, cz = z / Cell;   // map cells
         foreach (var l in rp.Links)
@@ -106,7 +115,7 @@ public static class RiverBanks
             float m = p.Kind == RiverPlotKind.Landing ? 4.5f : 1f;
             if (cx > p.X - m && cx < p.X + p.W + m && cz > p.Y - m && cz < p.Y + p.H + m) return false;
         }
-        for (int b = 0; b < rp.BerthX.Length; b++)
+        for (int b = 0; b < rp.BerthX.Length && berths; b++)
             if (Math.Abs(cz - rp.BerthY[b]) < 5f && Math.Abs(cx - rp.BerthX[b]) < 6f) return false;
         for (int i = 0; i < rp.Px.Length; i++)
             if ((cx - rp.Px[i]) * (cx - rp.Px[i]) + (cz - rp.Py[i]) * (cz - rp.Py[i]) < 9f) return false;

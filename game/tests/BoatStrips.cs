@@ -73,6 +73,7 @@ public partial class BoatStrips : TownTestBase
             if (v.Slot < 0) { Check(false, "the strips: no boat found for " + name); continue; }
             await Film(name, v);
         }
+        if (only.Length == 0 || Array.IndexOf(only.Split(','), "pass") >= 0) await Passage();
         RenderingServer.RenderLoopEnabled = true;
         Notes.Add("dir=" + _dir);
     }
@@ -159,13 +160,54 @@ public partial class BoatStrips : TownTestBase
             Main.Rig.UserMoved = true;
             var sh = Main.Boats.Shown(slot);
             var at = new Vector3(sh.X * TownGround.Cell, 0, sh.Y * TownGround.Cell);
-            Main.Rig.LookAt(at, WorkStrips.NormalSize, instant: true);
+            // n6 round 10: the wait's normal view takes in what the boat waits for: the drawbridge and the quay above it
+            var nat = at;
+            if (name == "wait" && T.RiverPlan is { } rp)
+            {
+                double qc = (rp.BerthY[0] + rp.BerthY[1]) / 2;
+                nat.Z = (float)(sh.Y + Math.Clamp((qc - sh.Y) / 2, -8.0, 8.0)) * TownGround.Cell;
+            }
+            Main.Rig.LookAt(nat, WorkStrips.NormalSize, instant: true);
             await Capture($"boat-{name}-normal", k);
             Main.Rig.LookAt(at, CloseSize, instant: true);
             await Capture($"boat-{name}-close", k);
             Main.Driver.SetPaused(false);
             GD.Print("BOAT frame " + cap);
         }
+    }
+
+    /// <summary>n6 round 10 (review r9 item 6): a barge in the drawbridge's passage with the leaf up, close up and at the
+    /// normal view: passage-close.png, passage-normal.png in --out-dir.</summary>
+    private async Task Passage()
+    {
+        var rp = T.RiverPlan!;
+        double mid = rp.DrawRow + 0.5;
+        int slot = -1;
+        Main.Driver.SetPaused(true);
+        for (int k = 0; k < 1500 * TownRules.TickHz && slot < 0; k++)
+        {
+            T.Step();
+            for (int i = 0; i < T.BoatCount; i++)
+            {
+                var b = T.Boat(i);
+                if (b.Phase == BoatPhase.Gone || b.Kind != BoatKind.Barge || T.DrawbridgeAngle < 1.19) continue;
+                if (Math.Abs(b.Y - mid) < 0.3) slot = i;
+            }
+        }
+        Main.Driver.SetPaused(false);
+        if (slot < 0) { Check(false, "the strips: no barge met in the drawbridge's passage"); return; }
+        await Frames(4);
+        Main.Driver.SetPaused(true);
+        Main.Hud.ClearMessagesNow();
+        Main.Rig.UserMoved = true;
+        var sh = Main.Boats.Shown(slot);
+        var at = new Vector3(sh.X * TownGround.Cell, 0, sh.Y * TownGround.Cell);
+        Main.Rig.LookAt(at, CloseSize, instant: true);
+        await Capture("passage-close", -1);
+        Main.Rig.LookAt(at, WorkStrips.NormalSize, instant: true);
+        await Capture("passage-normal", -1);
+        Main.Driver.SetPaused(false);
+        GD.Print($"BOAT passage frame: boat {slot} at ({sh.X:0.00},{sh.Y:0.00}), leaf {Main.River.LiftShown:0.00}");
     }
 
     private async Task Capture(string name, int k)
@@ -176,7 +218,7 @@ public partial class BoatStrips : TownTestBase
         var img = GetViewport().GetTexture().GetImage();
         var sz = img.GetSize();
         var crop = img.GetRegion(new Rect2I(sz.X / 2 - 480, sz.Y / 2 - 270, 960, 540));
-        crop.SavePng(System.IO.Path.Combine(_dir, "frames", $"{name}-{k:00}.png"));
+        crop.SavePng(k < 0 ? System.IO.Path.Combine(_dir, name + ".png") : System.IO.Path.Combine(_dir, "frames", $"{name}-{k:00}.png"));
         RenderingServer.RenderLoopEnabled = false;
     }
 }

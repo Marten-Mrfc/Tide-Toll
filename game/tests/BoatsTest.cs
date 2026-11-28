@@ -175,6 +175,7 @@ public partial class BoatsTest : TownTestBase
         Soft(boatBytes <= 16, $"the boats allocate nothing per frame ({boatBytes} B)");
         Soft(perFrame < Perf.AllocGate1x, $"a frame allocates under game-perf's 1x gate ({perFrame} B, gate {Perf.AllocGate1x})");
         Soft(_samples > 1000, $"enough boats sampled ({_samples})");
+        LookReport();   // (BoatsTest.Look.cs)
         System.IO.File.WriteAllLines(ProjectSettings.GlobalizePath("res://../build/check-logs/boats-trace-" + _fps + ".txt"), _trace);
         Notes.Add("first faults: " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
         Notes.Add($"holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
@@ -201,6 +202,7 @@ public partial class BoatsTest : TownTestBase
     private void Sample()
     {
         _frames++;
+        LookSample();   // (BoatsTest.Look.cs)
         var t = T; var b = Main.Boats; var c = b.Course;
         if (c == null) return;
         int n = t.BoatCount;

@@ -38,6 +38,10 @@ public partial class RiverLanding
     public bool CraneShown => _crane != null && _crane.Visible;
     public bool CraneWorking => _liftBerth >= 0 && _craneOn;
     public float WheelAngle => _wheelA;
+    /// <summary>n6 round 10: loads the simulation has put aboard the boat at berth k that have not yet landed in its
+    /// hold in the picture (waiting on the quay or in the air): the boat's drawn cargo leaves them out, so a load is
+    /// seen to land in the hold.</summary>
+    public int Unlanded(int k) => k < 0 || k > 1 ? 0 : _pending[k] + (_liftBerth == k ? _liftUnits : 0);
 
     private void BuildCrane(Town t)
     {
@@ -72,7 +76,10 @@ public partial class RiverLanding
         _hand = new Node3D { Name = "Hand", Visible = false };
         _root!.AddChild(_hand);
         var yard = StackAt(Good.Grain) - _craneAt;
-        _restYaw = MathF.Atan2(-yard.Z, yard.X);
+        // n6 round 10 (review r9 item 5): the jib rests over the yard on the land side, never along the quay over a berth:
+        // toward the yard, but within 35 degrees of straight inland (yaw pi: the tip at -X, away from the water)
+        float toYard = MathF.Atan2(-yard.Z, yard.X);
+        _restYaw = MathF.PI + Math.Clamp(Mathf.Wrap(toYard - MathF.PI, -MathF.PI, MathF.PI), -0.61f, 0.61f);
         _yaw = _restYaw;
     }
 

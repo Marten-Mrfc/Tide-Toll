@@ -198,37 +198,6 @@ public partial class RiverLanding : Node3D
         }
     }
 
-    private readonly Node3D?[] _post = new Node3D?[3];
-    private readonly Vector3[] _postAt = new Vector3[3];
-
-    /// <summary>Night 6 (review): a mooring post at each waiting place, on the near bank's water edge just ahead of where a
-    /// waiting boat's bow lies (quay-mooring-post.glb: three lashed piles).</summary>
-    private void BuildPosts()
-    {
-        var c = _boats.Course!;
-        for (int k = 0; k < _post.Length; k++)
-        {
-            double top = c.PostTop(k, RiverBoats.RowLength);
-            double y = top - 0.15;
-            float x = (float)(c.WestMax(top, 0.4) + 0.2) * Cell;
-            _postAt[k] = new Vector3(x, 1.1f, (float)y * Cell);
-            if (!ModelLib.Has("quay-mooring-post")) continue;
-            var n = new Node3D { Name = "Post" + k, Position = new Vector3(x, 0, (float)y * Cell), Scale = Vector3.One * 1.3f };
-            n.AddChild(ModelLib.Instance("quay-mooring-post", "Model"));
-            _root!.AddChild(n);
-            _post[k] = n;
-        }
-    }
-
-    /// <summary>Where a waiting boat's line is made fast (the post's head, metres in the map's frame).</summary>
-    public bool PostPoint(int slot, out Vector3 at)
-    {
-        at = default;
-        if (_root == null || slot < 0 || slot >= _postAt.Length) return false;
-        at = _postAt[slot];
-        return true;
-    }
-
     /// <summary>The yard: inside the landing's plot, behind the quay's kerb, two by two stacks (grain, flour, wool, cloth).</summary>
     private void BuildYard(Town t, RiverPlan rp)
     {
@@ -307,6 +276,7 @@ public partial class RiverLanding : Node3D
         SignTip(t);
         Yard(t, delta);
         BerthStacks(t, delta);
+        PostsFrame(t, delta);
         CraneFrame(t, delta);
     }
 

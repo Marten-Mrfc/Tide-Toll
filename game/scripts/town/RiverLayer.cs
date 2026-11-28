@@ -329,16 +329,21 @@ public partial class RiverLayer : Node3D
             case RiverLinkKind.Drawbridge:
             {
                 string end = ModelLib.Pick("drawbridge-end", "fence-post");
-                var mid = a.Lerp(b, 0.5f);
-                var dd = (b - a).Normalized();
-                float s0 = Math.Clamp((mid - a).Length() / DbLeaf, 0.6f, 1.6f);
+                // n6 round 10 (review r9 item 6): the leaf is hinged on the bank away from the boats' line and reaches past
+                // it, so the raised leaf opens the water the hulls really use (RiverLayer.Drawbridge.cs, LeafPlan).
+                bool west = LeafPlan(l, out float leafLen);
+                var hingeAt = west ? a : b;
+                var other = west ? b : a;
+                var dd = (other - hingeAt).Normalized();
+                var split = hingeAt + dd * leafLen;
+                float s0 = Math.Clamp(leafLen / DbLeaf, 0.6f, 1.6f);
                 float dyaw = MathF.Atan2(-dd.X, -dd.Z);   // the end's ramp rises toward its -Z: toward the river
-                // Round n3 (RV): the near ramp stands behind the pier (which reaches 2 m onto the bank), turned to the bridge.
-                var ea = Fit(end, 4.6f, 4.6f, dyaw, 1f); ea.Position = a - dd * (2f * s0 + 1.1f); root.AddChild(ea);
-                var eb = Fit(end, 4.6f, 4.6f, dyaw + MathF.PI, 1f); eb.Position = b; root.AddChild(eb);
-                // The far half is fixed; the near half is the leaf, hinged at the near bank, lifted by the winch.
-                root.AddChild(Stretch(ModelLib.Pick("drawbridge-span", "footbridge-span"), mid, b, 3.6f));
-                MakeDrawbridge(root, a, mid);
+                // Round n3 (RV): the hinge's ramp stands behind the pier (which reaches 2 m onto the bank), turned to the bridge.
+                var ea = Fit(end, 4.6f, 4.6f, dyaw, 1f); ea.Position = hingeAt - dd * (2f * s0 + 1.1f); root.AddChild(ea);
+                var eb = Fit(end, 4.6f, 4.6f, dyaw + MathF.PI, 1f); eb.Position = other; root.AddChild(eb);
+                // The rest of the span is fixed; the leaf, hinged at its bank, is lifted by the winch.
+                if ((other - split).Length() > 0.4f) root.AddChild(Stretch(ModelLib.Pick("drawbridge-span", "footbridge-span"), split, other, PassWidth));
+                MakeDrawbridge(root, hingeAt, split);
                 var hut = Fit(ModelLib.Pick("keeper-hut", "cottage-01"), 3.2f, 3.2f, 0f, 1f);
                 hut.Position = a + new Vector3(0, 0, -4.5f) + (a - b).Normalized() * 3f;
                 root.AddChild(hut);

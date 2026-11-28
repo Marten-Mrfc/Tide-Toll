@@ -21,7 +21,6 @@ public partial class RiverBoats
     private double[] _lastHead = Array.Empty<double>();
     private bool[] _postLine = Array.Empty<bool>();
     private int[] _lastLoaded = Array.Empty<int>();
-    private MeshInstance3D[] _sweepL = Array.Empty<MeshInstance3D>(), _sweepR = Array.Empty<MeshInstance3D>();
     private MeshInstance3D[] _line = Array.Empty<MeshInstance3D>(), _plank = Array.Empty<MeshInstance3D>(), _pennant = Array.Empty<MeshInstance3D>();
     private static BoxMesh? _sweepMesh;
     private static PrismMesh? _flagMesh;
@@ -30,8 +29,6 @@ public partial class RiverBoats
     /// <summary>For tests: whether boat i's mooring line and gangplank are out (0..1).</summary>
     public float LineOut(int i) => i < _lineA.Length ? _lineA[i] : 0;
     public float PlankDown(int i) => i < _plankA.Length ? _plankA[i] : 0;
-    /// <summary>For tests: how far a barge's sweeps are out (0 shipped along the hull, 1 working).</summary>
-    public float SweepsOut(int i) => i < _ship.Length ? 1f - _ship[i] : 0;
 
     private void BuildLife(int n)
     {
@@ -39,11 +36,9 @@ public partial class RiverBoats
         _lineA = new float[n]; _plankA = new float[n]; _pennantA = new float[n]; _lastLoad = new float[n];
         _lastHead = new double[n]; _lastLoaded = new int[n]; _postLine = new bool[n];
         _oarL = new MeshInstance3D?[n]; _oarR = new MeshInstance3D?[n];
-        _sweepL = new MeshInstance3D[n]; _sweepR = new MeshInstance3D[n];
+        BuildSweeps(n);
         _line = new MeshInstance3D[n]; _plank = new MeshInstance3D[n]; _pennant = new MeshInstance3D[n];
-        _sweepMesh ??= new BoxMesh { Size = new Vector3(0.12f, 0.12f, 5.2f), Material = Palette.Matte(Palette.PackedEarth) };
         _flagMesh ??= new PrismMesh { Size = new Vector3(1.1f, 0.7f, 0.05f), LeftToRight = 0f, Material = Palette.Unlit(Palette.Thatch) };
-        _bladeMesh ??= new BoxMesh { Size = new Vector3(0.55f, 0.06f, 1.1f), Material = Palette.Matte(Palette.PackedEarth) };
     }
 
     private void AddLifeParts(int i)
@@ -52,16 +47,7 @@ public partial class RiverBoats
         var model = _row[i].GetNodeOrNull<Node3D>("Model");
         _oarL[i] = model?.GetNodeOrNull<MeshInstance3D>("OarL");
         _oarR[i] = model?.GetNodeOrNull<MeshInstance3D>("OarR");
-        // The barge's two long sweeps, pivoted on the gunwale amidships, blades aft in the water.
-        for (int s = -1; s <= 1; s += 2)
-        {
-            var pivot = new MeshInstance3D { Name = s < 0 ? "SweepL" : "SweepR", Mesh = _sweepMesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            pivot.Position = new Vector3(s * 1.45f, 0.55f, 0.6f);
-            _float[i].AddChild(pivot);
-            // a flat blade at its outer (aft) end, so it reads as an oar, not a pole
-            pivot.AddChild(new MeshInstance3D { Name = "Blade", Mesh = _bladeMesh, Position = new Vector3(0, 0, -2.3f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            if (s < 0) _sweepL[i] = pivot; else _sweepR[i] = pivot;
-        }
+        AddSweeps(i);
         _pennant[i] = new MeshInstance3D { Name = "Pennant", Mesh = _flagMesh, Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         _float[i].AddChild(_pennant[i]);
         _line[i] = new MeshInstance3D { Name = "Line" + i, Mesh = ModelLib.Has("quay-line") ? ModelLib.Mesh("quay-line") : _sweepMesh, Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
@@ -73,7 +59,7 @@ public partial class RiverBoats
     {
         _stroke[i] = 0; _ship[i] = 0; _shipShown[i] = 0; _wakeA[i] = 0; _lean[i] = 0; _lineA[i] = 0; _plankA[i] = 0; _pennantA[i] = 0;
         _lastHead[i] = _f[i].Heading; _lastLoaded[i] = 0; _lastLoad[i] = 1;
-        _line[i].Visible = false; _plank[i].Visible = false; _wake[i].Visible = false; _pennant[i].Visible = false;
+        _line[i].Visible = false; _plank[i].Visible = false; _wake[i].Visible = false; _trailRoot[i].Visible = false; _pennant[i].Visible = false;
     }
 
     private static float Ease(float v, float to, float rate, double dt) => Mathf.MoveToward(v, to, rate * (float)dt);
@@ -94,26 +80,11 @@ public partial class RiverBoats
         bool lying = live && f.Lag < 0.08 && speed < 0.2 && v.Phase is BoatPhase.Moored or BoatPhase.Waiting;
         // Oars and sweeps: shipped while it lies still, out and sweeping otherwise (holding station: slow strokes).
         // (the ship state is decided per tick, RiverBoats.ShipTick; drawn eased toward it)
-        _shipShown[i] = Ease(_shipShown[i], _ship[i], 1.5f, delta);
+        _shipShown[i] = Ease(_shipShown[i], _ship[i], 2.0f, dt);
         float ship = _shipShown[i];
         _stroke[i] = (_stroke[i] + (float)dt * (0.45f + 0.32f * speed) * MathF.Tau) % (MathF.Tau * 64f);
         float sw = MathF.Sin(_stroke[i]), amp = (0.15f + 0.3f * s01) * (1 - ship);
-        if (_oarL[i] is { } ol && _oarR[i] is { } or)
-        {
-            ol.Rotation = new Vector3(0.1f * MathF.Max(0, MathF.Cos(_stroke[i])) * (1 - ship), Mathf.Lerp(amp * sw, -0.87f, ship), 0);
-            or.Rotation = new Vector3(0.1f * MathF.Max(0, MathF.Cos(_stroke[i])) * (1 - ship), Mathf.Lerp(-amp * sw, 0.87f, ship), 0);
-        }
-        _sweepL[i].Visible = barge; _sweepR[i].Visible = barge;
-        if (barge)
-        {
-            // Sweeps lie aft along the hull when shipped; working, they trail out 25 degrees and swing slowly.
-            float bs = MathF.Sin(_stroke[i] * 0.6f) * 0.18f * (1 - ship);
-            float outA = Mathf.Lerp(0.42f, 0.05f, ship);
-            _sweepL[i].Rotation = new Vector3(0.12f * (1 - ship), -outA + bs, 0);
-            _sweepR[i].Rotation = new Vector3(0.12f * (1 - ship), outA - bs, 0);
-            _sweepL[i].Position = new Vector3(-1.45f - 2.6f * MathF.Sin(outA), 0.5f, 0.6f - 2.6f * MathF.Cos(outA));
-            _sweepR[i].Position = new Vector3(1.45f + 2.6f * MathF.Sin(outA), 0.5f, 0.6f - 2.6f * MathF.Cos(outA));
-        }
+        PoseSweeps(t, i, barge, ship, _stroke[i], amp);
         // Float: bob, roll, pitch; the lean into bends; the draught; the surge of each stroke.
         double turnRate = dt > 0 ? BoatPath.Wrap(f.Heading - _lastHead[i]) / dt : 0;
         _lastHead[i] = f.Heading;
@@ -127,19 +98,7 @@ public partial class RiverBoats
         float surge = barge ? 0 : 0.09f * s01 * sw * (1 - ship);
         _float[i].Position = new Vector3(0, draught + bob, surge);
         _float[i].Rotation = new Vector3(heavy * 0.018f * MathF.Sin(1.1f * tt + ph * 2f), 0, heavy * 0.03f * MathF.Sin(0.9f * tt + ph) + _lean[i]);
-        // The wake: grows with speed and fades in and out.
-        _wakeA[i] = Ease(_wakeA[i], s01, 1.4f, dt);
-        var wk = _wake[i];
-        wk.Visible = _wakeA[i] > 0.02f;
-        if (wk.Visible)
-        {
-            wk.Transparency = 1f - 0.85f * _wakeA[i];
-            float half = (float)(barge ? BargeLength : RowLength) * Cell / 2f;
-            // Going astern (a barge dropping down), the wake trails from the bow: the V turned about.
-            wk.Position = f.Astern && f.OutAt >= 0 ? new Vector3(0, 0, -half + 1.6f) : new Vector3(0, 0, half - 1.6f);
-            wk.Rotation = new Vector3(0, f.Astern && f.OutAt >= 0 ? MathF.PI : 0f, 0);
-            wk.Scale = new Vector3((barge ? 1.25f : 0.8f) * (0.6f + 0.4f * _wakeA[i]), 1, (barge ? 1.3f : 0.75f) * (0.45f + 0.55f * _wakeA[i]));
-        }
+        PoseWake(t, i, v, f, live, dt);
         // A pennant on a full boat leaving, at the stern.
         bool full = f.Phase == BoatPhase.Leaving && _lastLoaded[i] >= v.Want && v.Want > 0;
         _pennantA[i] = Ease(_pennantA[i], full ? 1f : 0f, 1.5f, dt);
