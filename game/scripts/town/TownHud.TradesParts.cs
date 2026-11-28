@@ -86,69 +86,86 @@ public partial class TownHud
         public readonly Label Name, Count, Caption;
         public readonly StepPill Minus, Plus;
         public bool Open, Bold;
-        public float Y = -1, A;
+        public float A, MoveT = -1f;
+        public bool Placed;
+        public Vector2 From, To, At;
         private readonly TownHud _hud;
         private int _shown = -1, _next = -1;
         private bool _byPlayer, _boldNext;
         private float _countT = -1f, _bandA;
         private readonly float _s;
 
+        public readonly TextureRect Icon;
+        private readonly int _w, _pad;
+
         public TradeLine(TownHud hud, Trade t, float s, int w, int pad)
         {
-            _hud = hud; Trade = t; _s = s;
-            int inset = UiKit.U(s, 4), rw = w - 2 * inset, h = UiKit.U(s, TradeLineH);
+            _hud = hud; Trade = t; _s = s; _w = w; _pad = pad;
             Row = new Button { Name = "Line" + TradeNames[(int)t], Flat = true, FocusMode = Control.FocusModeEnum.None, MouseFilter = Control.MouseFilterEnum.Pass, Visible = false };
             foreach (var st in new[] { "normal", "hover", "pressed", "focus", "hover_pressed", "disabled" }) Row.AddThemeStyleboxOverride(st, new StyleBoxEmpty());
-            Row.Position = new Vector2(inset, 0); Row.Size = new Vector2(rw, h);
-            Band = new Panel { Name = "Band", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false, Size = Row.Size };
+            Band = new Panel { Name = "Band", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
             var bb = new StyleBoxFlat { BgColor = new Color(UiKit.Ink, 0.09f) };
             bb.SetCornerRadiusAll(UiKit.U(s, 4));
             bb.SetMeta("ui_card", "RowBand");
             Band.AddThemeStyleboxOverride("panel", bb);
             Row.AddChild(Band);
-            int icon = UiKit.U(s, 24);
-            var ic = UiKit.IconRect(s, IconOr(TradeIcons[(int)t], "ui-coin"), 24);
-            ic.Name = "Icon"; ic.Position = new Vector2(pad - inset, (h - icon) / 2f); ic.MouseFilter = Control.MouseFilterEnum.Ignore;
-            Row.AddChild(ic);
-            int nameX = UiKit.U(s, 40) - inset;
+            Icon = UiKit.IconRect(s, IconOr(TradeIcons[(int)t], "ui-coin"), 24);
+            Icon.Name = "Icon"; Icon.MouseFilter = Control.MouseFilterEnum.Ignore;
+            Row.AddChild(Icon);
             Name = UiKit.Fixed(s, UiKit.Body, UiKit.UiFont, UiKit.Ink);
             Name.Name = "Name"; Name.Text = TradeNames[(int)t]; Name.MouseFilter = Control.MouseFilterEnum.Ignore;
-            Name.Position = new Vector2(nameX, 0); Name.Size = new Vector2(UiKit.U(s, 120), h); Name.VerticalAlignment = VerticalAlignment.Center;
+            Name.VerticalAlignment = VerticalAlignment.Center;
             Row.AddChild(Name);
             var looks = hud.PillLooks(s);
-            int pw = UiKit.U(s, StepPillW), gap = UiKit.U(s, 2), cell = UiKit.U(s, CountCellW), hitPad = (UiKit.U(s, StepHitW) - pw) / 2;
-            float plusFace = rw - (pad - inset) - pw, cellX = plusFace - gap - cell, minusFace = cellX - gap - pw;
             Plus = new StepPill(s, true, looks); Minus = new StepPill(s, false, looks);
-            Plus.Hit.Position = new Vector2(plusFace - hitPad, 0); Minus.Hit.Position = new Vector2(minusFace - hitPad, 0);
             Count = UiKit.Fixed(s, UiKit.Body, UiKit.TabRegular, UiKit.MutedNumber, HorizontalAlignment.Right);
-            Count.Name = "Count"; Count.MouseFilter = Control.MouseFilterEnum.Ignore;
-            // Right-aligned in the cell, 4 units clear of the plus pill (two bold figures stand off it).
-            Count.Position = new Vector2(cellX, 0); Count.Size = new Vector2(cell - UiKit.U(s, 4), h); Count.VerticalAlignment = VerticalAlignment.Center;
+            Count.Name = "Count"; Count.MouseFilter = Control.MouseFilterEnum.Ignore; Count.VerticalAlignment = VerticalAlignment.Center;
             Row.AddChild(Count);
             Caption = UiKit.Fixed(s, UiKit.Caption, UiKit.UiFont, UiKit.Muted, HorizontalAlignment.Right);
             Caption.Name = "Caption"; Caption.MouseFilter = Control.MouseFilterEnum.Ignore; Caption.VerticalAlignment = VerticalAlignment.Center;
-            if (t == Trade.None)
-            {
-                // The Helpers: no stepper; the caption in its place, dropped whole when it does not fit beside the name.
-                Caption.Text = HelpersCaption;
-                float nameEnd = nameX + UiKit.UiFont.GetStringSize(Name.Text, HorizontalAlignment.Left, -1, UiKit.Type(s, UiKit.Body)).X + UiKit.U(s, 8);
-                float cw = UiKit.UiFont.GetStringSize(HelpersCaption, HorizontalAlignment.Left, -1, UiKit.Type(s, UiKit.Caption)).X + 2;
-                float right = cellX - UiKit.U(s, 6);
-                Caption.Position = new Vector2(Math.Max(nameEnd, right - cw), 0); Caption.Size = new Vector2(right - Caption.Position.X, h);
-                Caption.Visible = right - nameEnd >= cw;
-                Caption.ClipText = true;
-                // No stepper on this line: the pills stay in the tree, hidden (a node out of the tree would leak).
-                Minus.Hit.Visible = false; Plus.Hit.Visible = false;
-                Row.AddChild(Minus.Hit); Row.AddChild(Plus.Hit);
-            }
+            Caption.ClipText = true;
+            // The Helpers: no stepper (the pills stay in the tree, hidden: a node out of the tree would leak).
+            Row.AddChild(Minus.Hit); Row.AddChild(Plus.Hit);
+            if (t == Trade.None) { Caption.Text = HelpersCaption; Minus.Hit.Visible = false; Plus.Hit.Visible = false; }
             else
             {
-                Caption.Visible = false;
-                Row.AddChild(Minus.Hit); Row.AddChild(Plus.Hit);
                 Minus.Act = () => { var tv = hud._drv.Town.TradeInfo(Trade); hud._drv.Town.SetTradeCount(Trade, tv.Members - 1); };
                 Plus.Act = () => { var tv = hud._drv.Town.TradeInfo(Trade); hud._drv.Town.SetTradeCount(Trade, tv.Members + 1); };
             }
             Row.AddChild(Caption);
+            Arrange(false);
+        }
+
+        /// <summary>The line's parts for a form. Full: a line the card's width less 4 each side (icon, name, the stepper at
+        /// the right, the Helpers' caption when it fits). Compact (step 3): a cell half that wide: icon, the count in a cell
+        /// of 24, the pills; no name (the tooltip says it), hit areas inside the cell.</summary>
+        public void Arrange(bool compact)
+        {
+            float s = _s;
+            int inset = UiKit.U(s, 4), rw = _w - 2 * inset, h = UiKit.U(s, TradeLineH), icon = UiKit.U(s, 24);
+            int cw = compact ? rw / 2 : rw;
+            Row.Size = new Vector2(cw, h); Band.Size = Row.Size;
+            int pw = UiKit.U(s, StepPillW), gap = UiKit.U(s, 2), hitW = UiKit.U(s, StepHitW), hitPad = (hitW - pw) / 2;
+            int cell = UiKit.U(s, compact ? CompactCountW : CountCellW);
+            float plusFace = compact ? cw - UiKit.U(s, 4) - hitW + hitPad : rw - (_pad - inset) - pw;
+            float cellX = plusFace - gap - cell, minusFace = cellX - gap - pw;
+            Plus.Hit.Position = new Vector2(plusFace - hitPad, 0); Minus.Hit.Position = new Vector2(minusFace - hitPad, 0);
+            Icon.Position = new Vector2(compact ? UiKit.U(s, 2) : _pad - inset, (h - icon) / 2f);
+            int nameX = UiKit.U(s, 40) - inset;
+            Name.Position = new Vector2(nameX, 0); Name.Size = new Vector2(UiKit.U(s, 120), h);
+            Name.Visible = !compact;
+            // Right-aligned in the cell, clear of the plus pill (two bold figures stand off it).
+            Count.Position = new Vector2(cellX, 0); Count.Size = new Vector2(cell - UiKit.U(s, compact ? 2 : 4), h);
+            Caption.Visible = false;
+            if (Trade == Trade.None && !compact)
+            {
+                // Dropped whole when it does not fit beside the name.
+                float nameEnd = nameX + UiKit.UiFont.GetStringSize(Name.Text, HorizontalAlignment.Left, -1, UiKit.Type(s, UiKit.Body)).X + UiKit.U(s, 8);
+                float capW = UiKit.UiFont.GetStringSize(HelpersCaption, HorizontalAlignment.Left, -1, UiKit.Type(s, UiKit.Caption)).X + 2;
+                float right = cellX - UiKit.U(s, 6);
+                Caption.Position = new Vector2(Math.Max(nameEnd, right - capW), 0); Caption.Size = new Vector2(Math.Max(0, right - Caption.Position.X), h);
+                Caption.Visible = right - nameEnd >= capW;
+            }
         }
 
         public void Frame(Town t, float dt, bool hovered, Vector2 mouse)
@@ -266,7 +283,9 @@ public partial class TownHud
         var sb = new System.Text.StringBuilder(TradeSentences[(int)tr]);
         // Fix round: worded so it cannot be read as members with nowhere to work (most members are on the road).
         sb.Append("\nMembers ").Append(tv.Members);
-        if (tr != Trade.None) sb.Append("\nWork places ").Append(tv.Places).Append(" (the others are on the road)");
+        // n7 step 3: the porters have no work places (the landing's berths are the boats').
+        if (tr != Trade.None && tv.Places > 0) sb.Append("\nWork places ").Append(tv.Places).Append(" (the others are on the road)");
+        else if (tr != Trade.None) sb.Append("\nNo work places: they carry to the landing");
         if (tv.Waiting > 0) sb.Append("\nWaiting now ").Append(tv.Waiting);
         if (tr != Trade.None && tv.Away > 0) sb.Append("\nAway now ").Append(tv.Away).Append(" (at another trade's work)");
         if (tr != Trade.None && (tv.WorkBonus > 0 || tv.WorthBonus > 0))

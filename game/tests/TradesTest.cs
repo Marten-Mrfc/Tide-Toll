@@ -15,7 +15,9 @@ namespace TideToll.Game.Tests;
 /// <item>the cards: the Trades card and the villager's card in one zone by a crossfade, never both; plus and minus
 /// move a count and a villager's head; the pills' hit areas; the hover rings of a trade's members; the switch; the
 /// villager's Trade caps (TradesTest.Cards.cs);</item>
-/// <item>the Training row buys; nothing changes in one frame; bytes per frame.</item>
+/// <item>the Training row buys; nothing changes in one frame; bytes per frame;</item>
+/// <item>n7 step 3, the second age's trades: the deferred switch to the compact form, seven lines, the new heads, seven
+/// caps, the compact cells (TradesTest.Age2.cs).</item>
 /// </list>
 /// </summary>
 public partial class TradesTest : TownTestBase
@@ -50,10 +52,13 @@ public partial class TradesTest : TownTestBase
         for (int k = 1; k < TownHud.AutoTags; k++)
             if (hud0.AutoTagStartedAt(k) >= 0 && hud0.AutoTagStartedAt(k - 1) >= 0)
                 Check(hud0.AutoTagStartedAt(k) - hud0.AutoTagStartedAt(k - 1) >= 0.4f, $"tag {k} starts {hud0.AutoTagStartedAt(k) - hud0.AutoTagStartedAt(k - 1):0.00} s after tag {k - 1} (at least 0.4)");
+        // n7 step 3: the second age's trades (TradesTest.Age2.cs).
+        string tagNote = $"tags={Main.Hud.AutoTagsGiven} tagstarts={Main.Hud.AutoTagStartedAt(0):0.00}/{Main.Hud.AutoTagStartedAt(1):0.00}/{Main.Hud.AutoTagStartedAt(2):0.00}";
+        await SecondAge();
         Check(_helperHatFrames == 0, $"no Helper wears a hat or a hood ({_helperHatFrames} villager-frames; {string.Join("; ", _hatFails)})");
         Check(_worstHeadStep <= 0.5f, $"a head changes over several frames, never in one (largest scale step {_worstHeadStep:0.00})");
         Check(_worstAlphaStep <= 0.5f, $"cards and rings fade, never switch in one frame (largest step {_worstAlphaStep:0.00})");
-        Notes.Add($"tags={Main.Hud.AutoTagsGiven} tagstarts={Main.Hud.AutoTagStartedAt(0):0.00}/{Main.Hud.AutoTagStartedAt(1):0.00}/{Main.Hud.AutoTagStartedAt(2):0.00} fps={_fps} villagers={T.VillagerCount} headstep={_worstHeadStep:0.00} alphastep={_worstAlphaStep:0.00} frames={_frames}");
+        Notes.Add($"{tagNote} fps={_fps} villagers={T.VillagerCount} headstep={_worstHeadStep:0.00} alphastep={_worstAlphaStep:0.00} frames={_frames}");
     }
 
     /// <summary>Waits n frames, sampling each.</summary>

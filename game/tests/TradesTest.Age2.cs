@@ -1,0 +1,228 @@
+using System;
+using System.Threading.Tasks;
+using Godot;
+using TideToll.Sim.Town;
+
+namespace TideToll.Game.Tests;
+
+/// <summary>
+/// game-trades, the second age's trades (n7 step 3, trades2-build-sheet.md): a charter town rung into the second age by
+/// its key with the interface at the smallest canvas (1280 x 720 at 150 percent) and the pointer on the Trades card: the
+/// switch to the compact form waits until the pointer leaves, then fades over frames. Then the bot until the pasture and
+/// the weaver's cottage are given (all six trades open), and at 1920 x 1080: seven lines in the full form, the card as
+/// tall as its lines; the new trades' hit areas, rings, tooltips and stepper; every villager in its trade's head (a
+/// Helper in hair only); the villager's card the card's height with seven caps. At the smallest canvas again: the
+/// compact form's cells, their hit areas and a click on a cell's plus; seven caps narrowed, never under 32 units.
+/// </summary>
+public partial class TradesTest
+{
+    private static readonly Trade[] NewTrades = { Trade.Wool, Trade.Cloth, Trade.Boat };
+    private static readonly Vector2 SmallCanvas = new(1280f / 1.5f, 480);
+    private const float SmallScale = 0.78f;
+
+    private async Task SecondAge()
+    {
+        var hud = Main.Hud;
+        var town = new Town(1);
+        var bot = new TownBot(BotKind.Payback, 1);
+        var ev = new System.Collections.Generic.List<TownEvent>();
+        int ticks = 0;
+        while (!town.HasCharter && ticks < 20 * 60 * 60 * 10) { town.Step(); bot.Act(town); ticks++; if (ticks % 600 == 0) town.DrainEvents(ev); }
+        town.DrainEvents(ev);
+        Check(town.HasCharter, "the bot reached the charter");
+        Main.Driver.Adopt(town);
+        Main.Driver.SetSpeed(1);
+        await Run(10);
+        hud.Select(-1);
+        hud.ForceCanvas(SmallCanvas, SmallScale);
+        await Run(_fps / 2);
+        Check(hud.TradesLinesOpen == 4 && !hud.TradesCompactForm, $"the first age's four lines fit the smallest canvas in the full form ({hud.TradesLinesOpen}, compact {hud.TradesCompactForm})");
+        // The pointer rests on the card while the age is rung in: the landing opens the porters (five lines, which do not fit).
+        var on = hud.TradesCardRect.GetCenter();
+        TestInput.Motion(on); Input.WarpMouse(on);
+        await Run(2);
+        T.RingNextAge();
+        await Until(() => T.TradeOpen(Trade.Boat), 600, "the landing given");
+        await Run(_fps / 2);
+        Check(hud.TradesLinesOpen == 5 && !hud.TradesCompactForm && hud.TradesFormWaiting, $"with the pointer on the card the form waits ({hud.TradesLinesOpen} lines, compact {hud.TradesCompactForm}, waiting {hud.TradesFormWaiting})");
+        var off = new Vector2(SmallCanvas.X / 2, SmallCanvas.Y / 2);
+        TestInput.Motion(off); Input.WarpMouse(off);
+        int frames = 0;
+        float worst = 0f, last = -1f;
+        for (int k = 0; k < _fps; k++)
+        {
+            await Frames(1);
+            float a = hud.TradeLineAlpha(Trade.Water);
+            if (hud.TradesFormSwitching) frames++;
+            if (last >= 0) worst = Math.Max(worst, Math.Abs(a - last));
+            last = a;
+        }
+        Check(hud.TradesCompactForm && !hud.TradesFormSwitching, "the pointer gone, the card takes the compact form");
+        Check(frames >= Math.Max(2, (int)(0.15f * _fps)) && worst <= 0.5f, $"the change of form fades over frames ({frames} frames, largest step {worst:0.00})");
+        _worstAlphaStep = Math.Max(_worstAlphaStep, worst);
+        hud.ForceCanvas(null);
+        await Run(4);
+        // The age's page (if it opened) closed; then the bot until the pasture and the weaver's cottage are given.
+        if (hud.AgePageOpen) { await Until(() => hud.AgePageClose.IsVisibleInTree(), 600, "the age page's close"); await Click(hud.AgePageClose.GetGlobalRect().GetCenter()); }
+        await Until(() => !hud.AgePageOpen && !hud.PageTurning, 1200, "the age page closed");
+        Main.Driver.SetPaused(true);
+        bot.PlayOn = true;
+        Main.Driver.RunBot(bot, t => t.TradeOpen(Trade.Wool) && t.TradeOpen(Trade.Cloth), 20 * 60 * 60);
+        Check(T.TradeOpen(Trade.Wool) && T.TradeOpen(Trade.Cloth) && T.TradeOpen(Trade.Boat), "the bot opened the pasture and the weaver's cottage");
+        Main.Driver.SetPaused(false);
+        // The counts set through the calls, then handed back to the town (until the rules fill them).
+        foreach (var t in NewTrades) if (T.TradeInfo(t).Members < 2) T.SetTradeCount(t, 2);
+        T.SetTownFillsTrades(false); T.SetTownFillsTrades(true);
+        await Run(_fps);
+        await FullCard();
+        await FiguresAge2();
+        await SevenCaps(false);
+        await Compact();
+    }
+
+    private async Task FullCard()
+    {
+        var hud = Main.Hud; var vil = Main.Villagers;
+        float s = hud.UiScale;
+        var z = new HudZones(GetViewport().GetVisibleRect().Size, s);
+        var tr = hud.TradesCardRect;
+        Check(hud.TradesLinesOpen == 7 && !hud.TradesCompactForm, $"seven lines in the full form at 1920 x 1080 ({hud.TradesLinesOpen}, compact {hud.TradesCompactForm})");
+        Check(Near(tr.Position, z.Person.Position) && Math.Abs(tr.Size.Y - z.TradesCard(7).Size.Y) <= 1 && Math.Abs(tr.Size.Y - UiKit.U(s, 40 + 7 * 28 + 4)) <= 1,
+            $"the card as tall as its seven lines ({tr} vs {z.TradesCard(7)})");
+        float y = -1;
+        foreach (var t in TownHud.TradeOrder)
+        {
+            var r = hud.TradeLineRect(t);
+            Check(r.Size.X > 0 && tr.Encloses(r) && r.Position.Y >= y - 0.5f, $"{t}: its line shows inside the card, below the one before ({r})");
+            y = r.End.Y;
+            if (t == Trade.None) continue;
+            var mh = hud.TradeMinusHit(t); var ph = hud.TradePlusHit(t);
+            Check(Size(mh, 40, 28, s) && Size(ph, 40, 28, s) && tr.Encloses(mh) && tr.Encloses(ph) && !mh.Intersects(ph), $"{t}: hit areas 40 x 28 inside the card ({mh}, {ph})");
+        }
+        // The shepherds' line hovered: its members ringed, its tooltip.
+        var line = hud.TradeLineRect(Trade.Wool);
+        var at = line.Position + new Vector2(line.Size.X * 0.3f, line.Size.Y / 2);
+        TestInput.Motion(at); Input.WarpMouse(at);
+        await Run(_fps);
+        int shepherds = T.TradeInfo(Trade.Wool).Members;
+        Check(hud.TradeHovered == (int)Trade.Wool && vil.TradeRingsFor == (int)Trade.Wool && vil.TradeRingsDrawn == Math.Min(shepherds, vil.Drawn), $"hovering the Shepherds' line rings them ({vil.TradeRingsDrawn} of {shepherds})");
+        Check(hud.TipText.StartsWith("Shepherds bring in the wool.") && hud.TipText.Contains("Members " + shepherds), $"the Shepherds' tooltip ('{hud.TipText}')");
+        line = hud.TradeLineRect(Trade.Boat);
+        at = line.Position + new Vector2(line.Size.X * 0.3f, line.Size.Y / 2);
+        TestInput.Motion(at); Input.WarpMouse(at);
+        await Run(_fps);
+        Check(hud.TipText.StartsWith("Porters carry grain and flour to the boats.") && !hud.TipText.Contains("Work places 0"), $"the Porters' tooltip ('{hud.TipText}')");
+        // Plus on the weavers: one more, the count bold, a villager in the stocking cap.
+        var before = new Trade[T.VillagerCount];
+        for (int i = 0; i < before.Length; i++) before[i] = T.Villager(i).Trade;
+        int weavers = T.TradeInfo(Trade.Cloth).Members;
+        Check(hud.TradePlusEnabled(Trade.Cloth), "plus can take someone for the weavers");
+        await Click(hud.TradePlusHit(Trade.Cloth).GetCenter());
+        await Run(_fps / 2);
+        Check(T.TradeInfo(Trade.Cloth).Members == weavers + 1 && hud.TradeCountText(Trade.Cloth) == (weavers + 1).ToString() && hud.TradeCountBold(Trade.Cloth), $"plus: one more weaver, bold ('{hud.TradeCountText(Trade.Cloth)}')");
+        int moved = -1;
+        for (int i = 0; i < before.Length; i++) if (T.Villager(i).Trade != before[i]) moved = i;
+        Check(moved >= 0 && vil.HeadShown(moved) == TownVillagers.HeadOf(moved, Trade.Cloth), $"villager {moved} wears the weaver's cap");
+        await Click(hud.TradeMinusHit(Trade.Cloth).GetCenter());
+        await Run(_fps / 2);
+        Check(T.TradeInfo(Trade.Cloth).Members == weavers, "minus: one weaver fewer");
+        T.SetTownFillsTrades(false); T.SetTownFillsTrades(true);
+        TestInput.Motion(new Vector2(960, 700)); Input.WarpMouse(new Vector2(960, 700));
+        await Run(_fps / 2);
+    }
+
+    private async Task FiguresAge2()
+    {
+        var vil = Main.Villagers;
+        int n = Math.Min(T.VillagerCount, TownVillagers.Capacity);
+        for (int i = 0; i < n; i++) T.SetVillagerTrade(i, (Trade)(i % Town.TradeCount));
+        await Run((int)(_fps * 0.6f));
+        int wrong = 0;
+        for (int i = 0; i < n; i++) if (vil.HeadShown(i) != TownVillagers.HeadOf(i, T.Villager(i).Trade) || vil.HeadScale(i) < 0.999f) wrong++;
+        Check(wrong == 0, $"every villager wears its trade's head in the second age ({wrong} of {n} not)");
+        foreach (var t in NewTrades)
+        {
+            int k = TownVillagers.HeadOf(0, t);
+            Check(!TownVillagers.IsHelperHead(k) && TownVillagers.HeadModels[k] != "villager" && vil.HeadsDrawn(k) > 0, $"{t}: its own headwear is drawn ({TownVillagers.HeadModels[k]}, {vil.HeadsDrawn(k)})");
+        }
+        // A change into a new trade's head: over several frames, never in one.
+        int who = 1;
+        var from = T.Villager(who).Trade;
+        var to = from == Trade.Boat ? Trade.Wool : Trade.Boat;
+        T.SetVillagerTrade(who, to);
+        int frames = 0;
+        for (int k = 0; k < _fps; k++) { await Frames(1); Sample(); if (vil.HeadScale(who) < 0.999f) frames++; }
+        Check(vil.HeadShown(who) == TownVillagers.HeadOf(who, to) && frames >= Math.Max(2, (int)(0.2f * _fps)), $"a change into the {to} head lasts ({frames} frames)");
+        for (int i = 0; i < n; i++) T.GiveVillagerBackToTown(i);
+        await Run(_fps / 2);
+    }
+
+    /// <summary>The villager's card with seven caps: inside the card, apart, at least 32 units wide.</summary>
+    private async Task SevenCaps(bool small)
+    {
+        var hud = Main.Hud;
+        float s = hud.UiScale;
+        int who = 3;
+        hud.Select(who);
+        await Run(_fps / 2);
+        var card = hud.PersonCardRect;
+        Check(Math.Abs(card.Size.Y - hud.TradesCardTargetH) <= 1, $"the villager's card takes the Trades card's height ({card.Size.Y} vs {hud.TradesCardTargetH})");
+        Rect2 prev = default;
+        foreach (var t in TownHud.TradeOrder)
+        {
+            var r = hud.TradeCapRect(t);
+            Check(r.Size.X >= UiKit.U(s, TownHud.TradeCapMinW) - 0.5f && card.Encloses(r) && (prev.Size.X == 0 || r.Position.X >= prev.End.X), $"cap {t} inside the card, after the one before, at least 32 units ({r})");
+            prev = r;
+        }
+        Check(!hud.TradeCapsLabelShown, "seven caps take the line: the word Trade goes");
+        // A click on the porter's cap sets it; again hands the villager back.
+        await Click(hud.TradeCapRect(Trade.Boat).GetCenter());
+        await Run(_fps / 2);
+        Check(T.Villager(who).Trade == Trade.Boat && T.Villager(who).TradeByPlayer && hud.TradeCapCurrent(Trade.Boat), $"a click on the porter's cap sets it ({T.Villager(who).Trade})");
+        Check(hud.PersonCardText.StartsWith(T.VillagerName(who) + " · Porter"), $"the title says Porter ('{hud.PersonCardText}')");
+        await Click(hud.TradeCapRect(Trade.Boat).GetCenter());
+        await Run(_fps / 4);
+        Check(!T.Villager(who).TradeByPlayer, "a click on the current cap gives it back to the town");
+        Notes.Add($"caps{(small ? "-small" : "")}={hud.TradeCapWidthPx / s:0}u");
+        hud.Select(-1);
+        await Run(_fps / 2);
+    }
+
+    private async Task Compact()
+    {
+        var hud = Main.Hud;
+        hud.ForceCanvas(SmallCanvas, SmallScale);
+        await Run(_fps / 2);
+        float s = hud.UiScale;
+        var z = new HudZones(SmallCanvas, SmallScale);
+        var tr = hud.TradesCardRect;
+        Check(hud.TradesCompactForm && Math.Abs(tr.Size.Y - z.TradesCard(7).Size.Y) <= 1 && tr.Size.Y <= z.PersonRoomPx, $"the compact card fits its room ({tr}, room {z.PersonRoomPx})");
+        var hits = new System.Collections.Generic.List<Rect2>();
+        foreach (var t in TownHud.TradeOrder)
+        {
+            var cell = hud.TradeLineRect(t);
+            Check(cell.Size.X > 0 && tr.Encloses(cell) && hud.TradeCountText(t).Length > 0, $"{t}: its cell inside the card with its count ({cell})");
+            if (t == Trade.None) continue;
+            var mh = hud.TradeMinusHit(t); var ph = hud.TradePlusHit(t);
+            Check(Size(mh, 40, 28, s) && Size(ph, 40, 28, s) && cell.Grow(1).Encloses(mh) && cell.Grow(1).Encloses(ph), $"{t}: hit areas 40 x 28 inside the cell ({mh}, {ph}, cell {cell})");
+            foreach (var h in hits) Check(!h.Grow(-0.5f).Intersects(mh.Grow(-0.5f)) && !h.Grow(-0.5f).Intersects(ph.Grow(-0.5f)), $"{t}: no hit area overlaps another");
+            hits.Add(mh); hits.Add(ph);
+        }
+        // A cell's tooltip names the trade (no name in the cell).
+        var c = hud.TradeLineRect(Trade.Cloth);
+        var at = c.Position + new Vector2(UiKit.U(s, 12), c.Size.Y / 2);
+        TestInput.Motion(at); Input.WarpMouse(at);
+        await Run(_fps);
+        Check(hud.TipText.StartsWith("Weavers make the cloth."), $"the cell's tooltip names it ('{hud.TipText}')");
+        int shepherds = T.TradeInfo(Trade.Wool).Members;
+        await Click(hud.TradePlusHit(Trade.Wool).GetCenter());
+        await Run(_fps / 2);
+        Check(T.TradeInfo(Trade.Wool).Members == shepherds + 1 && hud.TradeCountBold(Trade.Wool), $"a click on a cell's plus adds a shepherd ({T.TradeInfo(Trade.Wool).Members}, was {shepherds})");
+        T.SetTownFillsTrades(false); T.SetTownFillsTrades(true);
+        TestInput.Motion(new Vector2(SmallCanvas.X / 2, SmallCanvas.Y / 2)); Input.WarpMouse(new Vector2(SmallCanvas.X / 2, SmallCanvas.Y / 2));
+        await Run(_fps / 2);
+        await SevenCaps(true);
+        hud.ForceCanvas(null);
+        await Run(_fps / 2);
+    }
+}

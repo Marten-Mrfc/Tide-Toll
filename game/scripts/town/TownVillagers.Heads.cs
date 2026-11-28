@@ -6,19 +6,22 @@ namespace TideToll.Game;
 
 /// <summary>
 /// n7 trades (build sheet part 3): a villager wears its trade's headwear (carrier: kerchief, reaper: straw hat, miller:
-/// flat cap and apron); a Helper (no trade) wears hair only, in one of three dark tones by its number. Heads and the apron
+/// flat cap and apron; n7 step 3: shepherd: Slate felt hat, weaver: Meadow stocking cap, porter: Deep water fantail hood);
+/// a Helper (no trade) wears hair only, in one of three dark tones by its number. Heads and the apron
 /// are their own MultiMeshes, never the tunic shader's. A change of trade is a small puff: the old head shrinks into the
 /// neck and the new one grows out of it over <see cref="HeadSwapSeconds"/>, never in one frame.
 /// </summary>
 public partial class TownVillagers
 {
-    /// <summary>The six heads: the Helpers' hair (mud, earth, soot), then the kerchief, the straw hat, the miller's cap.</summary>
+    /// <summary>The nine heads: the Helpers' hair (mud, earth, soot), then by trade the kerchief, the straw hat, the
+    /// miller's cap, the shepherd's felt hat, the weaver's stocking cap, the porter's fantail hood.</summary>
     public static readonly string[] HeadModels =
     {
         "villager-head-helper-mud", "villager-head-helper-earth", "villager-head-helper-soot",
         "villager-head-kerchief", "villager-head-strawhat", "villager-head-cap",
+        "villager-head-felthat", "villager-head-stocking", "villager-head-fantail",
     };
-    public const int HeadKinds = 6, HelperHeads = 3, MillerHead = 5;
+    public const int HeadKinds = 9, HelperHeads = 3, MillerHead = 5;
     /// <summary>Fix round trial (review: the kerchief and the cap carry less than the straw hat at the play view): the
     /// kerchief's and the cap's drawn size, about the neck. 1 = as modelled.</summary>
     public static float WearScale = 1f;
@@ -27,9 +30,8 @@ public partial class TownVillagers
     /// <summary>Height of the neck in model units (the point the head shrinks into).</summary>
     private const float NeckY = 1.95f, WaistY = 1.2f;
 
-    /// <summary>The head a villager of trade <paramref name="t"/> wears: a Helper's hair tone by its number, else its trade's
-    /// (the second age's trades: a Helper's hair until their headwear is made).</summary>
-    public static int HeadOf(int i, Trade t) => t == Trade.None || (int)t >= Town.FirstAgeTrades ? i % HelperHeads : HelperHeads - 1 + (int)t;
+    /// <summary>The head a villager of trade <paramref name="t"/> wears: a Helper's hair tone by its number, else its trade's.</summary>
+    public static int HeadOf(int i, Trade t) => t == Trade.None || (int)t >= Town.TradeCount ? i % HelperHeads : HelperHeads - 1 + (int)t;
     public static bool IsHelperHead(int k) => k >= 0 && k < HelperHeads;
 
     private readonly MultiMeshInstance3D?[] _headKinds = new MultiMeshInstance3D?[HeadKinds];
