@@ -26,6 +26,10 @@ public sealed class RiverWater
     public const float FairHalf = 0.9f * Cell;
     public readonly int N;
     public readonly float[] Cx, Pool, Harbour, LineB, LineR, SimW, SimE;
+    /// <summary>n6 round 10, the last fix: per row the across range (metres) every hull can cover there, with
+    /// <see cref="NeedRoom"/> each side: on the line (both kinds, at the line's own heading), at every place (both kinds)
+    /// and moving sideways between the two. LineB/LineR now hold it (west, east): drawn water at every tide.</summary>
+    public const double NeedRoom = 0.1;
     public readonly float HalfW;
     public int FordRowsInHarbour { get; private set; }
 
@@ -43,13 +47,58 @@ public sealed class RiverWater
             SimW[y] = rp.West[y] * Cell; SimE[y] = rp.East[y] * Cell;
             double r = y + 0.5;
             double h = Math.Clamp(Math.Min(r - (top - HarbourEase), (bottom + HarbourEase) - r) / HarbourEase, 0, 1);
-            // (the ford keeps its own low-water look: the harbour eases out over three rows to its row)
             // (n6 round 10, after game-boats seed 1: the ford's own low-water look is not kept inside the harbour: on seed 1
             // post 0 lies beside the ford and a waiting boat lay on its flat; the ford's shallows still draw over the water)
             if (h > 0 && Math.Abs(r - (rp.FordRow + 0.5)) < 0.5) FordRowsInHarbour++;
             Harbour[y] = (float)h;
-            LineB[y] = (float)(Town.LineAt(rp, 1, r) * Cell);
-            LineR[y] = (float)(Town.LineAt(rp, 0, r) * Cell);
+            LineB[y] = float.MaxValue; LineR[y] = float.MinValue;
+        }
+        Needs(rp);
+    }
+
+    /// <summary>Every hull footprint the boats can take, rasterised into the per-row ranges: a point at row y counts in
+    /// both rows the texture blends there, so the drawn (interpolated) range holds it.</summary>
+    private void Needs(RiverPlan rp)
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            double hl = TownRulesRiver.BoatLength[k] / 2, hb = TownRulesRiver.BoatHalfBeam[k];
+            for (double y = Town.LineY0; y < N + 2; y += 0.05)
+            {
+                Town.LineDir(rp, k, y, out double ux, out double uy);
+                Hull(Town.LineAt(rp, k, y), y, ux, uy, hl, hb);
+            }
+            foreach (int p in Town.Places(rp))
+                for (int f = 0; f <= 20; f++)
+                {
+                    Town.SidePose(rp, p, k, f / 20.0, out double x, out double y, out double ux, out double uy);
+                    Hull(x, y, ux, uy, hl, hb);
+                }
+        }
+        for (int y = 0; y < N; y++)
+            if (LineB[y] > LineR[y]) { LineB[y] = LineR[y] = Cx[y]; }
+            else { LineB[y] -= (float)(NeedRoom * Cell); LineR[y] += (float)(NeedRoom * Cell); }
+    }
+
+    private void Hull(double x, double y, double ux, double uy, double hl, double hb)
+    {
+        double px = -uy, py = ux;
+        for (int a = -10; a <= 10; a++)
+            for (int b = -2; b <= 2; b++)
+            {
+                double ax = hl * a / 10.0, bx = hb * b / 2.0;
+                Mark((x + ux * ax + px * bx) * Cell, y + uy * ax + py * bx);
+            }
+    }
+
+    private void Mark(double xm, double yCells)
+    {
+        int r0 = (int)Math.Floor(yCells - 0.5);
+        for (int r = r0; r <= r0 + 1; r++)
+        {
+            if (r < 0 || r >= N) continue;
+            if (xm < LineB[r]) LineB[r] = (float)xm;
+            if (xm > LineR[r]) LineR[r] = (float)xm;
         }
     }
 
@@ -69,9 +118,9 @@ public sealed class RiverWater
         float cx = Row(Cx, z), pe = Row(Pool, z);
         float east = pe > 0f ? Math.Max(cx + HalfW, cx + HalfW + (pe - cx - HalfW) * poolK) : cx + HalfW;
         float d = Math.Max(cx - HalfW - x, x - east);
-        float lb = Row(LineB, z), lr = Row(LineR, z), hr = Row(Harbour, z);
-        float dfr = Math.Min(MathF.Abs(x - lb), MathF.Abs(x - lr)) - FairHalf;
-        float dneed = Math.Max(Math.Max(Row(SimW, z) - x, x - Row(SimE, z)), Math.Min(dfr, 1000f - 2000f * hr));
+        float nw = Row(LineB, z), ne = Row(LineR, z), hr = Row(Harbour, z);
+        float dfr = Math.Max(nw - x, x - ne);
+        float dneed = Math.Min(dfr, Math.Max(Math.Max(Row(SimW, z) - x, x - Row(SimE, z)), 1000f - 2000f * hr));
         if (poolK > 0f) d = Math.Min(d, dneed);
         float dOwn = MathF.Abs(x - cx) - HalfW;
         float k = SmoothStep(0f, 0.8f, tideDrop);
@@ -79,7 +128,7 @@ public sealed class RiverWater
         float hb = hr * poolK;
         dw = dw + (d - dw) * hb;
         // (the fairway only within the banks)
-        return Math.Min(dw, poolK > 0f ? Math.Max(dfr, d) : dw);
+        return Math.Min(dw, poolK > 0f ? dfr : dw);
     }
 
     private static float SmoothStep(float a, float b, float x)
