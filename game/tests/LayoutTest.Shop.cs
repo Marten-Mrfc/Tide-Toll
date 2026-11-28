@@ -23,12 +23,17 @@ public partial class LayoutTest
         for (int rep = 0; rep < repeats; rep++)
         foreach (bool toCompact in new[] { !hud.CompactShop, hud.CompactShop })
         {
+            // Fix (game-layout intermittent on main): the switch starts only with the interface at rest: the shop built,
+            // its rows set to a form, no switch or rebuild pending (the test's own ForceCanvas just before builds it anew).
+            for (int k = 0; k < 120 && !hud.ShopAtRest; k++) await Frames(1);
+            Check(hud.ShopAtRest, "the shop at rest before the switch");
             // The clock starts at a frame boundary just before the switch is asked for: the frame that begins the switch
             // counts its time from the frame before it, so that is where the 0.2 s begin.
             await Frames(1);
             // n7 follow-up: timed by the clock the slide runs on (the sum of the frames' own times, GetProcessDeltaTime),
             // not by the wall clock (Time.GetTicksMsec), which read 186 ms on a busy machine for a slide of 0.2 s of frames.
             double t0 = 0, tEnd = 0, clock = 0, gap = 0;
+            int builds0 = hud.ShopCardBuilds, reinits0 = hud.ShopReinits;
             hud.CompactForce = toCompact;
             var heights = new HashSet<int>();
             int frames = 0, overlaps = 0, between = 0, backwards = 0;
@@ -59,7 +64,8 @@ public partial class LayoutTest
             }
             float ms = (float)(tEnd - t0);
             float hudMs = hud.LastSwitchSeconds * 1000f;
-            string what = $"switch to {(toCompact ? "compact" : "tall")}: {frames} frames over {ms:0} ms (test's clock), slide {hudMs:0.0} ms in {hud.LastSwitchFrames} frames (the shop's clock), {between} with a height between, heights [{string.Join(",", heights)}], overlaps {overlaps}, backwards {backwards}";
+            string what = $"switch to {(toCompact ? "compact" : "tall")}: {frames} frames over {ms:0} ms (test's clock), slide {hudMs:0.0} ms in {hud.LastSwitchFrames} frames (the shop's clock), {between} with a height between, heights [{string.Join(",", heights)}], overlaps {overlaps}, backwards {backwards}, shop builds {hud.ShopCardBuilds - builds0}, re-initialisations {hud.ShopReinits - reinits0}";
+            if (hud.ShopCardBuilds != builds0) GD.Print("LAYOUT shop built during the switch by: " + hud.LastBuildDuringSwitch.Replace('\n', '|'));
             GD.Print("LAYOUT shop " + what);
             Notes.Add(what);
             Check(hud.CompactShop == toCompact && hud.ShownItems.Count > 0, $"the shop switched ({what})");
@@ -69,6 +75,32 @@ public partial class LayoutTest
             // with the shop (the test resumes before the shop's frame), so it read 189 to 200 ms for the same slide.
             Check(hudMs >= TownHud.RowSlide * 1000 - 0.01f && hudMs <= TownHud.RowSlide * 1000 + gap + 0.01f && between >= 1 && backwards == 0, $"the switch eases over the slide's time ({what})");
             Check(overlaps == 0, $"no row overlaps the next during the switch ({what})");
+        }
+        // A rebuild of the interface in the middle of a switch (a window or interface size change in play): the switch goes
+        // on from where it was and lasts the slide's time; the rows never snap.
+        {
+            for (int k = 0; k < 120 && !hud.ShopAtRest; k++) await Frames(1);
+            bool to = !hud.CompactShop;
+            await Frames(1);
+            int b0 = hud.ShopCardBuilds;
+            float lastH = hud.ShownItems.Count > 0 ? hud.RowNode(0).Button.Size.Y : 0, jump = 0;
+            hud.CompactForce = to;
+            int f = 0;
+            while (f < 400)
+            {
+                await Frames(1);
+                f++;
+                if (f == 8) hud.ForceCanvas(new Vector2(1920, 1080), 1f);
+                float h = hud.ShownItems.Count > 0 ? hud.RowNode(0).Button.Size.Y : lastH;
+                jump = Math.Max(jump, Math.Abs(h - lastH));
+                lastH = h;
+                if (!hud.ShopSwitching && f > 10) break;
+            }
+            float ms = hud.LastSwitchSeconds * 1000f;
+            string what = $"switch to {(to ? "compact" : "tall")} with a rebuild at its 8th frame: {f} frames, slide {ms:0.0} ms in {hud.LastSwitchFrames} frames, builds {hud.ShopCardBuilds - b0}, largest height step {jump:0.0} px";
+            GD.Print("LAYOUT shop " + what);
+            Check(hud.CompactShop == to && hud.ShopCardBuilds - b0 == 1 && ms >= TownHud.RowSlide * 1000 - 0.01f && ms <= TownHud.RowSlide * 1000 + 100f && jump <= 4f,
+                $"the switch survives a rebuild ({what})");
         }
         hud.CompactForce = null;
         await Frames(30);
