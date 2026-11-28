@@ -183,7 +183,7 @@ public sealed partial class Town
         int berth = FreeBerth(), wait = -1;
         if (berth < 0)
         {
-            for (int k = 0; k < rp.WaitY.Length && wait < 0; k++)
+            for (int k = 0; k < TownRulesRiver.MaxBoats - 1 && wait < 0; k++)
             {
                 bool used = false;
                 foreach (var o in r.Boats) if (o.Phase is BoatPhase.Arriving or BoatPhase.Waiting && o.WaitSlot == k) used = true;
@@ -217,7 +217,7 @@ public sealed partial class Town
         b.Berth = berth; b.WaitSlot = wait;
         b.Phase = BoatPhase.Arriving;
         b.Y = Plan.Map.Size + 0.5;
-        b.X = LaneX(b.Y, false, TownRulesRiver.BoatHalfBeam[1]);
+        b.X = LineX(b, b.Y);
         b.Speed = TownRulesRiver.BoatSpeed;
         b.PrevX = b.X; b.PrevY = b.Y;
         r.NextBoatAt = Time + TownRulesRiver.BoatGap;

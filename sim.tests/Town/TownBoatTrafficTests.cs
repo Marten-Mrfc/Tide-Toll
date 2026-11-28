@@ -31,31 +31,11 @@ public class TownBoatTrafficTests
         public string FirstRigid = "";
     }
 
-    /// <summary>Two hulls overlap: over the rows both cover (every quarter row), their spans across the river meet (a boat
-    /// in a lane bends with it, Town.HullX).</summary>
-    internal static bool Overlap(T t, TideToll.Sim.Town.BoatState a, TideToll.Sim.Town.BoatState b)
-    {
-        double lo = Math.Max(a.Y - T.BoatLen(a) / 2, b.Y - T.BoatLen(b) / 2), hi = Math.Min(a.Y + T.BoatLen(a) / 2, b.Y + T.BoatLen(b) / 2);
-        if (hi - lo <= 1e-6) return false;
-        for (double y = lo; ; y = Math.Min(hi, y + 0.25))
-        {
-            if (Math.Abs(t.HullX(a, y) - t.HullX(b, y)) < T.BoatBeam(a) + T.BoatBeam(b) - 1e-6) return true;
-            if (y >= hi) return false;
-        }
-    }
-
-    /// <summary>Two hulls as drawn: rigid rectangles, each turned to the heading of where it lies over its length (its lane,
-    /// or the near bank), touching (no room between).</summary>
+    /// <summary>Two hulls as drawn: rigid rectangles, each on its heading (Town.HullDir), touching (no room between).</summary>
     internal static bool Rigid(T t, TideToll.Sim.Town.BoatState a, TideToll.Sim.Town.BoatState b)
     {
-        Dir(t, a, out double aux, out double auy); Dir(t, b, out double bux, out double buy);
+        t.HullDir(a, out double aux, out double auy); t.HullDir(b, out double bux, out double buy);
         return T.RigidOverlap(a.X, a.Y, aux, auy, T.BoatLen(a) / 2, T.BoatBeam(a), b.X, b.Y, bux, buy, T.BoatLen(b) / 2, T.BoatBeam(b), 0);
-    }
-
-    private static void Dir(T t, TideToll.Sim.Town.BoatState b, out double ux, out double uy)
-    {
-        double h = T.BoatLen(b) / 2, dx = t.HullX(b, b.Y + h) - t.HullX(b, b.Y - h), l = Math.Sqrt(dx * dx + 4 * h * h);
-        ux = dx / l; uy = 2 * h / l;
     }
 
     /// <summary>Checks one tick of town t (in the second age), adding to s; wait[i] is boat i's standing time.</summary>
@@ -87,7 +67,7 @@ public class TownBoatTrafficTests
                     s.RigidOverlaps++;
                     if (s.FirstRigid.Length == 0) s.FirstRigid = $"t {t.Time:0.0}: boats {i} ({b.Kind} {b.Phase} {b.X:0.00},{b.Y:0.00}) and {j} ({o.Kind} {o.Phase} {o.X:0.00},{o.Y:0.00}), gate {t.ReachGate:0.00}";
                 }
-                if (!Overlap(t, b, o)) continue;
+                if (!Rigid(t, b, o)) continue;
                 s.Overlaps++;
                 if (s.First.Length == 0) s.First = $"t {t.Time:0.0}: boats {i} ({b.Phase} {b.X:0.00},{b.Y:0.00}) and {j} ({o.Phase} {o.X:0.00},{o.Y:0.00})";
             }

@@ -631,3 +631,92 @@ water's middle at the quay. Passing under way fails mostly in the lowest twenty 
 the river runs aslant toward the mouth; the worst -0.60. Two seeds miss only by a barge touching the far bank by 0.01.
 
 Not done in round 8: the drawing (slim barge), sim.tests, game-boats, game-river, strips, bands.
+
+## Round 9 (28 November, from 09:07 UTC): the lead's rule, stage 1 (the proof): it does not pass
+
+Started from round 8 (`d074a70`) merged with `claude/prototype-1` (`d880f53`; `tools/check.sh` kept every step of both
+sides; `RiverLayer.cs` merged by itself: the river's stake words are registered in `RiverLayer.Words` as on the main
+branch, and the quay's sign tip is not a map word, so nothing more to register).
+
+### Built (simulation only)
+- `sim/Town/TownRiverLine.cs` (new): the banks (each row's water edges, interpolated; the quay's face 0.35 into the
+  water along its 9 rows), **the mover's line** per kind (`RiverPlan.LineX/LineS`, every quarter row): every boat under
+  way sails on it, both ways. Down to `RiverPlan.LieBottom` (the gate's barge and a half below it) the hull's far side
+  lies 0.08 off the far bank; below, it eases over 8 rows onto the water's own middle (the rigid hull equally far from
+  both banks). Its heading is a slope chosen per sample (by a place: the one leaving most room to the boats lying there;
+  elsewhere the one leaving most room between the banks), smoothed over a row; laid off the real banks, not off a smoothed
+  middle. **The places**: a berth straight alongside the quay's face (0.05 off it, on its fenders), post 0 and the gate
+  along the near bank's chord, 0.05 off it. The second boat waiting for a berth lies at the gate (post 1 is the gate:
+  MaxBoats - 1 = 2 can wait). `RigidRoom` (separating axes, exact), `BankRoom`, `PlaceRoom`, `Proof`.
+- `TownRiverPlan.cs`: the quay's two berths moved together by up to 1.5 rows from the plan's row, post 0 (within 10 rows
+  below its first row under the drawbridge) and the gate (within 12 below post 0), each at the first row where the proof
+  passes there, else the roomiest.
+- `TownRiverBoats.cs` rewritten for the rule (two rights of way: the reach, `ReachHolder`, saved as before; the lower river
+  read from the boats, nothing new saved; going out before coming in; a boat coming in lies at the gate when it cannot
+  take the reach). Not yet tested dynamically (stage 2 was not started: the proof failed).
+- `sim.tests/Town/TownBoatProofTests.cs` (`ThePlacesAndTheLineArePassableAndInTheWater` seeds 1 to 10;
+  `TheProofOnAHundredMaps`), `TownBoatProofReport.cs` (room per pair of kinds, reported).
+
+### The proof as run
+Rigid rectangles, 0.10 each side between hulls; a hull inside the water (the drawing's bank check) and off the quay's face.
+For each place (berth 0, berth 1, post 0, the gate) and each kind lying there, each kind of mover: on the line on every
+tenth of a row it sails past it (only below the highest other place: nobody sails above berth 1 while berth 0 is taken),
+moving sideways to or from every other place (its heading turning between the line's and the place's), and the lying and
+sideways hulls inside the banks; and the line inside the banks for both kinds from the top of the reach to the mouth.
+
+**Result: passes on seeds 1, 2, 8 of 1 to 10; on 42 of 1 to 100.**
+
+Room each side (0.10 needed) at each place, lying kind / passing kind (R rowboat, B barge); quay water across the map:
+
+| seed | quay | berth 0 (Bb) | berth 1 Rr / Rb / Br / Bb | post 0 Rb / Br / Bb | gate Rb / Br / Bb | passes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 4 | 0.13 | 0.15 / 0.15 / 0.15 / 0.13 | 0.15 / 0.15 / 0.15 | 0.15 / 0.15 / 0.15 | yes |
+| 2 | 4 | 0.13 | 0.15 / 0.15 / 0.15 / 0.13 | 0.15 / 0.15 / 0.15 | 0.15 / 0.15 / 0.15 | yes |
+| 3 | 3 | 0.10 | 0.15 / -0.02 / -0.10 / **-0.28** | 0.15 / 0.13 / **-0.10** | 0.09 / 0.15 / **0.03** | no |
+| 4 | 4 | 0.11 | 0.15 / 0.15 / 0.15 / **-0.04** | 0.15 / 0.15 / 0.15 | 0.15 / 0.15 / 0.15 | no |
+| 5 | 3 | 0.13 | 0.15 / 0.15 / 0.15 / 0.11 | 0.15 / 0.15 / 0.12 | 0.15 / 0.15 / **0.05** | no |
+| 6 | 3 | 0.13 | 0.15 / -0.02 / -0.10 / **-0.28** | 0.15 / 0.13 / **-0.06** | 0.06 / 0.15 / **0.06** | no |
+| 7 | 3 | 0.12 | 0.15 / 0.07 / -0.03 / **-0.18** | 0.15 / 0.15 / 0.15 | 0.05 / 0.13 / **-0.03** | no |
+| 8 | 4 | 0.13 | 0.15 / 0.15 / 0.15 / 0.13 | 0.15 / 0.15 / 0.15 | 0.15 / 0.15 / 0.15 | yes |
+| 9 | 3 | 0.09 | 0.00 / -0.14 / -0.14 / **-0.49** | 0.02 / -0.15 / **-0.24** | 0.15 / 0.15 / 0.07 | no |
+| 10 | 3 | 0.13 | 0.15 / 0.15 / 0.15 / 0.12 | 0.15 / 0.15 / 0.15 | 0.15 / 0.15 / **0.09** | no |
+
+(Rr at post 0 and the gate: 0.13 to 0.15 everywhere. The line inside the banks: 0.02 to 0.05 on every seed.)
+
+Over 100 maps the failures are: berth 1, a barge on the line past a barge lying there (33); berth 1, a barge moving
+sideways at berth 0 past a barge at berth 1 (12: the berths are 4.5 rows apart, a barge 4.25, and its hull turns as it
+comes off the line); the gate (10); post 0 (2); berth 0 to the bank (1).
+
+### Why (the rows)
+On every failing berth the quay lies where the river is 3 cells across the map **and steps sideways by a cell within the
+barge's length beside the lower berth** (seed 3: the far bank steps from 81 to 80 at row 90, the lower berth's barge
+lies to 90.4; seed 6: both banks step east at rows 37 and 41, the lower berth's barge from 40.6; seed 9: steps at rows 26
+and 30, the lower berth's barge 26.6 to 30.9). Straight along the quay, the moored barge's outer side is at 1.49 cells off
+the step's inner bank; a mover barge beside it must then fit in what is left of the stepped far bank (0.5 to 0.7 cells
+at the step). No line fixes that; moving the quay up to 1.5 rows (or 4 down / 3 up, tried) does not find a straight 9 rows
+on those maps. The posts and the gate fail where the river runs aslant in 2-row stair steps (seeds 3, 6, 9: the zigzag of
+the interpolated banks costs about 0.25 of the 2.7 cells square to the flow). With no limit on how far below the
+drawbridge they may lie, post 0 and the gate pass on seeds 6 and 9 (post 0 42 and the gate 47 rows below the bridge on
+seed 6; 26 and 59 on seed 9), not on seeds 3, 5, 7, 10 (gate 0.07, 0.05, -0.03, 0.09; seed 3 post 0 -0.10): the river
+runs aslant down to the mouth there. 44 of 100 then.
+
+### What would fit (the lead's choice)
+- **Shorter or slimmer barge** (the same proof): 3.5 x 1.0: 6 of 10, 66 of 100; 4.25 x 0.9: 5 of 10, 54; 3.5 x 0.9: 6
+  of 10, 71; 3.0 x 0.9: 7 of 10, 70. None passes seeds 3 and 6 (lower berth -0.08 even at 3.0 x 0.9).
+- **A rowboat-only upper berth does not fit either** on seeds 3, 6, 9: a rowboat passing a barge at the lower berth has
+  -0.10, -0.10, -0.14, and a barge passing a rowboat there -0.02, -0.02, -0.14. Only a rowboat past a rowboat fits there.
+- **What does fit on those maps:** nobody passes a boat lying at the lower berth: on a map where the proof fails there,
+  a boat bound for the upper berth (or leaving it) waits until the lower berth is empty (or: one berth only on such
+  maps). That changes the landing's pace there.
+- **The quay moved to 4-cell straight water** (a change of the plan's landing row and old saves), or the river widened by
+  a cell along the quay (a map change).
+- **The gate and post 0 anywhere below the bridge** (no window): fixes post 0 and the gate on seeds 6 and 9 only, far
+  down (above); the gate on seeds 5 and 10 stays short by 0.05 and 0.01.
+- Smaller levers tried and kept: the quay's face 0.35 (0.15 and 0 tried: the lower berth gains under 0.07), fenders 0.05
+  at the quay and posts (was 0.14), far bank 0.08 (0.05 put the line 0.01 into a bank).
+
+### Not done in round 9
+Stages 2 to 5 (the rule running, the pacing, the drawing, the checks): the brief says to stop at a failed proof. The
+simulation on this branch now carries the new rule and places; its traffic tests (`TownBoatTrafficTests`, old rule) are
+not rewired and the drawing is not adapted, so this branch is again an intermediate state; round 6 (`43b596b`) stays the
+last whole one.
