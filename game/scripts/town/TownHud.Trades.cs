@@ -20,7 +20,7 @@ public partial class TownHud
 {
     /// <summary>The card's height with the first age's four lines (the least height of both cards).</summary>
     public const float TradesCardH = HudZones.PersonH, TradeLineH = 28, TradeLineTop = 40, TradesFadeSeconds = 0.2f;
-    public const float StepPillW = 32, StepPillH = 24, StepHitW = 40, StepHitH = 28, CountCellW = 28, CompactCountW = 24;
+    public const float StepPillW = 32, StepPillH = 24, StepHitW = 40, StepHitH = 28, CountCellW = 32, CompactCountW = 24;
     /// <summary>A click acts on the state shown this long ago when the state has just changed.</summary>
     public const float TradesClickLag = 0.3f;
     /// <summary>The lines in display order: the open trades (the first age's, then the second's), the Helpers last.</summary>

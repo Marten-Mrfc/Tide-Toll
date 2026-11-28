@@ -69,6 +69,25 @@ The porters never open (`TownRules.TradePorters = false`): the second age has fi
 - game-settings: `SETTINGS PASS ... fits(2 sizes x 3 interface sizes x 4 sections)`
 - game-readout: `READOUT PASS ... cost at 60 fps 27.3 us/frame (gate 50), 21 B/frame (gate 300)`
 
+## Results, round 2 (11:22-11:40 UTC, the final simulation merged: `claude/prototype-1` at `a24225b` = `wt/n7-trades2` at `77f5224`, no porters; timing checks in two takes through `tools/with-heavy-lock.sh`)
+
+- game build: `0 Warning(s) 0 Error(s)`
+- game-trades: 60 `TRADES PASS hintframe=2264B bytes=479 caps=6x40u caps-small=6x37u tags=3 tagstarts=0.05/0.53/1.05 fps=60 villagers=28 headstep=0.17 alphastep=0.17 frames=2281`; 30 `bytes=672 ... headstep=0.32 alphastep=0.33 frames=1136`; 120 `bytes=383 ... headstep=0.08 alphastep=0.08 frames=4574`
+- game-layout: `LAYOUT PASS ... states=36 canvases=8 checks=98602 failures=0 loud<=2 quiet<=3 made=42 notmade=6 level=28`; worst-case forms `1920x1080@80:7f 1920x1080@100:7f 1920x1080@150:7f 1280x720@80:7f 1280x720@100:7f 1280x720@150:7c 1366x768@100:7f 2560x1440@100:7f`. (A run at 10:38 on the porters' variant made 33 states: u32, u34, u35 not made because "the seal came first"; with the final simulation all 36 again.)
+- game-river: `RIVER PASS ... fordcrossings=133 checks=350 waiting=68 boats=722 cargo=389 ... level=28 villagers=35`
+- game-work-places: `WORK PLACES PASS` at 60, 30, 120 (60: `sails=0.250/0.800/1.305 frames=327/60/15`)
+- game-town: `TOWN PASS ... level=6 bought=50 ...`
+- game-playthrough: `PLAY PASS charter=34.5min buys=201 paves=24 extends=14 bells=78 clicks=200 keys=107`
+- game-perf: `PERF PASS` (largest frame 8200 B at 1x and 8x)
+- game-motion: `MOTION PASS ... alloc-max=5904B cpu-max=3.75ms` (60), `1.97ms` (30), `2.96ms` (120); `MOTION RATES PASS`
+- game-people: `PEOPLE RATES PASS`; game-work: `WORK RATES PASS`
+- game-save: `SAVE PASS autosave-clock=0.64/0.64s background save 10009 bytes, identical`
+- game-settings: `SETTINGS PASS ... fits(2 sizes x 3 interface sizes x 4 sections)`
+- game-readout: `READOUT PASS ... cost at 60 fps 25.0 us/frame (gate 50), 22 B/frame (gate 300)`
+- game-ink: `ASSET AUDIT PASS ... villagers-group=0.349 villagers-six-trades=0.360` (ceiling 0.42)
+
+The full form's count cell is 32 units (was 28) since 11:17: with the second age's two-figure counts ("10", "11") the figures stood against the minus pill (seen in the first pictures). The round 2 checks and the pictures below were made with it.
+
 ## Pictures (`docs/plans/n7/after2/`, JPEG quality 88, real frames)
 
 `tools/trades-shots.sh` with `TRADES_SHOTS_ARGS=--age2=4,9` (`TradesShots.Age2.cs`; xvfb, Mobile renderer, 60 fixed fps): a charter town (seed 1, the payback bot), rung in by its key, the age's page closed by a click, the bot until the pasture and the weaver's cottage are given, the town's own mix (no count set by hand; every first hint marked seen). Each name ends `-1920x1080`, `-1280x720` or `-1280x720-150` (interface 150 percent): `t2-card` (the left column: the full card with five trades and the Helpers, the compact card at 150), `t2-card-whole`, `t2-hover-whole` (the weavers' line hovered, its members ringed), `t2-tip` (the weavers' tooltip, 2 x), `t2-villager` (the villager's card with six caps), `t2-cap-tip` (the weaver's cap's tooltip, 2 x), and the street at two moments of the second age (`a`: level 21, minute 34 of the town; `b`: level 23, minute 39): `t2-street-{a,b}-before` (the shepherds and weavers in a Helper's hair, as the names commit drew them), `-after`, `-before-close` / `-after-close` (2 x), and `t2-street-{a,b}-pair`: one frame with the carrier and the shepherd in it (the town run on until the two stood within 9 cells).
