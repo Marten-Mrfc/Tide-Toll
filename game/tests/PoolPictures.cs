@@ -77,7 +77,7 @@ public partial class PoolPictures : TownTestBase
             await Capture($"pool-seed{seed}-post");
             Main.Driver.SetPaused(false);
             if (seed == 9 || _passage) await LowWaterBoats(seed);
-            GD.Print($"POOL seed {seed}: {pool} pool cells, quay row {qc:0.0}, post 0 row {py:0.0}, drawn pool {Main.Ground.PoolShown:0.00}");
+            GD.Print($"POOL seed {seed}: {pool} pool cells, quay row {qc:0.0}, post 0 row {py:0.0}, drawn pool {Main.Ground.PoolShown:0.00}, ford row {rp.FordRow} (rows of it in the harbour's ease: {Main.Ground.Water?.FordRowsInHarbour ?? -1}), harbour rows {T.StretchTop - RiverWater.HarbourAbove:0.0}..{T.StretchBottom + RiverWater.HarbourAbove:0.0}");
         }
         RenderingServer.RenderLoopEnabled = true;
         Notes.Add("dir=" + _dir);
