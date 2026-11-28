@@ -59,10 +59,13 @@ public partial class RiverLanding
         for (int k = 0; k < 2; k++)
         {
             int place = k == 0 ? Town.PlacePost0 : 1;
-            Town.PlacePose(rp, place, (int)BoatKind.Barge, out double x, out double y, out double ux, out double uy);
-            // (the bow is up-river, against the place's heading)
-            double hl = TownRulesRiver.BoatLength[(int)BoatKind.Barge] / 2;
-            double py = y - uy * (hl + 0.5);
+            // (the bow is up-river, against the place's heading: the pile half a row ahead of the bow of either kind lying there)
+            double py = double.MaxValue;
+            for (int kind = 0; kind < 2; kind++)
+            {
+                Town.PlacePose(rp, place, kind, out _, out double y, out _, out double uy);
+                py = Math.Min(py, y - uy * (TownRulesRiver.BoatLength[kind] / 2 + 0.5));
+            }
             double px = Town.WestAt(rp, py) + (k == 1 ? Town.QuayFace : 0) + 0.04;
             var foot = new Vector3((float)px * Cell, 0, (float)py * Cell);
             _postAt[k] = foot + new Vector3(0.31f, 1.25f, 0);

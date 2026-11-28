@@ -75,7 +75,7 @@ public partial class RiverLayer
     /// (metres): a hull out of the passage, which the simulation lowers the leaf behind, is out from under the bridge.</summary>
     public const float PassWidth = 2.0f;
     /// <summary>Room the opening keeps each side of a hull (cells).</summary>
-    public const double OpenMargin = 0.15;
+    public const double OpenMargin = 0.3;
     public const float LeafUp = 1.2f;
 
     /// <summary>For tests: the water under no part of the bridge at leaf angle `angle` (cells across): from the raised
@@ -145,7 +145,7 @@ public partial class RiverLayer
                 }
             }
             double need0 = lo - OpenMargin, need1 = hi + OpenMargin, width = bx - ax;
-            double cosUp = Math.Cos(LeafUp), minL = 0.6 * DbLeaf / Cell, maxL = Math.Min(1.6 * DbLeaf / Cell, width - 0.2);
+            double cosUp = Math.Cos(LeafUp), minL = 0.6 * DbLeaf / Cell, maxL = Math.Min(1.6 * DbLeaf / Cell, width);
             // west hinge: the leaf reaches past need1; its raised tip short of need0
             lw = Math.Clamp(Math.Max(need1 - ax, width / 2), minL, maxL);
             slackW = Math.Min(ax + lw - need1, need0 - (ax + lw * cosUp));
