@@ -32,11 +32,21 @@ public partial class TownHud
     public float ShopTallContent => _tallContent;
     public float ShopLimit => Zones.ShopMaxHeight;
     public float TallPitch => UiKit.U(_s, ShopRow.TallUnits) + UiKit.U(_s, 4);
-    public bool ShopSwitching => _kT >= 0;
+    public bool ShopSwitching => _kT >= 0 || _carryKT >= 0f;
     /// <summary>The last tall/compact switch measured on the clock it runs on (the frames' own times it advanced by, from
     /// the frame it began in to the frame it ended in) and its frames (tests).</summary>
     public float LastSwitchSeconds { get; private set; } = -1f;
     public int LastSwitchFrames { get; private set; }
+    /// <summary>Tests: how many times the shop's card has been built, and how many times its rows were set to a form
+    /// without a switch (the first frame after a build), so a test can say what ended a switch.</summary>
+    public int ShopCardBuilds { get; private set; }
+    public int ShopReinits { get; private set; }
+    public string LastBuildDuringSwitch { get; private set; } = "";
+    /// <summary>The shop at rest: built, its rows set to a form, no switch running (tests start a switch only then).</summary>
+    public bool ShopAtRest => _shopK >= 0f && _kT < 0f && _carryKT < 0f;
+    private float _carryKT = -1f, _carryFrom, _carryTo;
+    private int _carryFrames;
+    private bool _carryCompact;
     private int _kFrames;
     public float ShopTallness => _shopK;
     public const float RowFade = 0.2f, RowSlide = 0.2f, RowHold = 1.5f, RowClickCalm = 0.3f, PulseSeconds = 0.4f, PulseGap = 0.5f;
@@ -66,6 +76,8 @@ public partial class TownHud
 
     private void BuildShopCard()
     {
+        ShopCardBuilds++;
+        if (_kT >= 0f) LastBuildDuringSwitch = System.Environment.StackTrace;   // diagnosis (tests): who rebuilt mid-switch
         _shop = new Panel { Name = "Shop", MouseFilter = Control.MouseFilterEnum.Stop, ClipContents = true };
         _shop.AddThemeStyleboxOverride("panel", UiKit.CardBox(_s, UiKit.CardKind.Card, 0));
         _shop.GuiInput += ShopGui;
@@ -120,6 +132,9 @@ public partial class TownHud
         _shop.AddChild(_foot);
         _footSig = int.MinValue;
         _card.Reset();
+        // A rebuild (a new canvas or interface size, a test's forced canvas) while the rows switch form: the switch is
+        // carried over to the new rows and goes on from where it was (rows never snap); see the first LayoutShop frame.
+        _carryKT = _kT >= 0f ? _kT : -1f; _carryFrom = _kFrom; _carryTo = _kTo; _carryFrames = _kFrames; _carryCompact = _compactShop;
         _shopK = -1; _kT = -1; _footA = 0; _footWant = false;
         DecidePillShort();
         _nameSize = NameSizeFor(w - 2 * pad);
@@ -201,7 +216,15 @@ public partial class TownHud
         // Follow-up 3b: sticky. Compact when tall rows do not fit; tall again only when they fit with two rows to spare.
         _tallContent = Content(tallH, tallGap);
         bool compact = CompactForce ?? (_compactShop ? _tallContent > max - TallSpareRows * (tallH + tallGap) : _tallContent > max);
-        if (_shopK < 0) { _compactShop = compact; _shopK = compact ? 0 : 1; _kFrom = _kTo = _shopK; _kT = -1; foreach (var r in _rows) r.Blend(_shopK); }
+        if (_shopK < 0 && _carryKT >= 0f)
+        {
+            // The switch under way before the rebuild goes on (its clock and frames kept).
+            _compactShop = _carryCompact; _kFrom = _carryFrom; _kTo = _carryTo; _kT = _carryKT; _kFrames = _carryFrames;
+            _shopK = _kFrom + (_kTo - _kFrom) * BookMotion.Smoother(Math.Clamp(_kT / RowSlide, 0, 1));
+            _carryKT = -1f;
+            foreach (var r in _rows) r.Blend(_shopK);
+        }
+        if (_shopK < 0) { ShopReinits++; _compactShop = compact; _shopK = compact ? 0 : 1; _kFrom = _kTo = _shopK; _kT = -1; foreach (var r in _rows) r.Blend(_shopK); }
         if (compact != _compactShop)
         {
             _compactShop = compact;
