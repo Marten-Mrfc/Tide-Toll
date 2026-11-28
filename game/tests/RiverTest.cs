@@ -200,8 +200,9 @@ public partial class RiverTest : TownTestBase
             var sh = Main.Boats.Shown(i);
             double len = fo?.Length ?? 2.1, lag = Main.Boats.Behind(i);
             Check(lag >= -1e-6, $"boat {i} never ahead of the simulation ({lag:0.000})");
-            double mid = Main.Boats.Course?.Middle(sh.Y) ?? at.X;   // the river's middle where it is drawn (the simulation's x, smoothed)
-            Check(Math.Abs(sh.X - mid) <= 1.7, $"boat {i} across the river within 1.7 cells of the simulation ({sh} vs {at}, middle {mid:0.00})");
+            // n6 round 9 (was "across the river within 1.7 cells of the river's middle": the drawn boat sailed a course of
+            // its own): the drawn boat is the simulation's, which sails its line hard against the far bank by the landing.
+            Check(sh.DistanceTo(at) <= 0.01f, $"boat {i} drawn where the simulation has it ({sh} vs {at})");
             // A coarse guard only: game-boats (tools/boats-check.sh) holds the sheet's bounds frame by frame. Here the town
             // jumps 3.7 s at a time (the follower steps through each jump, so the jump itself adds nothing). Round 5: the
             // simulation is the only place where a boat waits; no exemption.
