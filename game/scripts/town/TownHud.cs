@@ -289,7 +289,7 @@ public partial class TownHud : CanvasLayer
             case TownEventKind.PerkEarned: if (_perksSeen.Add(e.Text ?? "")) Note("Perk: " + (e.Text ?? "") + "."); break;
             case TownEventKind.AchievementUnlocked: Note("Achievement: " + (e.Text ?? "") + ".", false, NoteAchievement, "achievement"); break;
             case TownEventKind.Charter:
-                Large("The charter", "The town is granted its charter. Ring in the next age when you are ready.", PrioMoment, BannerLongStay, "charter-granted");
+                Large(CharterBannerHead, "The town is granted its charter. Ring in the next age when you are ready.", PrioMoment, BannerLongStay, "charter-granted");
                 FocusBellGreen();
                 break;
             default: if (!ChoiceEvent(e)) RiverEvent(e); break;

@@ -21,11 +21,16 @@ public static partial class LayoutRules
     public static Rect2 TradesZone(HudZones z, TownHud h) =>
         new(z.Person.Position, z.Person.Size.X, z.TradesCardPx(h.TradesLinesOpen, h.TradesCompactForm));
 
-    public static void CheckTrades(TownHud h, HudZones z, string id, string canvas, FailFn fail, ref int checks)
+    public static void CheckTrades(TownHud h, Town town, HudZones z, string id, string canvas, FailFn fail, ref int checks)
     {
         var card = h.GetNode<Control>("Root/Trades");
         var person = h.GetNode<Control>("Root/Person");
-        int lines = h.TradesLinesOpen;
+        // Code review 3: the lines expected are counted from the town, not read from the card under test (only while a
+        // change of form waits for the pointer, or runs, may the card still show the lines before it).
+        int lines = TownHud.TradesOpenNow(town);
+        checks++;
+        if (!h.TradesFormWaiting && !h.TradesFormSwitching && h.TradesLinesOpen != lines)
+            fail("T-lines", id, canvas, $"the card shows {h.TradesLinesOpen} lines, the town has {lines} open (the Helpers included)");
         checks++;
         if (!h.TradesFormWaiting && !h.TradesFormSwitching && h.TradesCompactForm != z.TradesCompact(lines))
             fail("T-form", id, canvas, $"{lines} lines in the {(h.TradesCompactForm ? "compact" : "full")} form; the room ({z.PersonRoomPx} px) asks for the other");
@@ -66,6 +71,18 @@ public static partial class LayoutRules
             if (!cr.Grow(1).Encloses(r)) fail("T-line", id, canvas, $"{t}'s line {r} leaves the card {cr}");
             for (int k = 0; k < nr; k++) { checks++; if (rows[k].Grow(-1).Intersects(r.Grow(-1))) fail("T-line", id, canvas, $"{t}'s line {r} overlaps another {rows[k]}"); }
             rows[nr++] = r;
+            // Code review 7: the count's figures stand clear of both pills (at least 3 units).
+            if (card.GetNodeOrNull<Label>("Line" + TownHud.TradeNames[(int)t] + "/Count") is { } cnt && cnt.Text.Length > 0 && t != Trade.None)
+            {
+                var f = cnt.GetThemeFont("font"); int px = cnt.GetThemeFontSize("font_size");
+                var cr2 = cnt.GetGlobalRect();
+                float tw = f.GetStringSize(cnt.Text, HorizontalAlignment.Left, -1, px).X;
+                float x0 = cr2.End.X - tw, gap = UiKit.U(z.S, 3) - 0.5f;
+                var mp = h.TradeMinusPill(t); var pp = h.TradePlusPill(t);
+                checks++;
+                if (x0 - mp.End.X < gap || pp.Position.X - cr2.End.X < gap)
+                    fail("T-count", id, canvas, $"{t}: the count '{cnt.Text}' {x0:0}..{cr2.End.X:0} stands against a pill (minus ends {mp.End.X:0}, plus starts {pp.Position.X:0})");
+            }
             if (t == Trade.None) continue;
             foreach (var hr in new[] { h.TradeMinusHit(t), h.TradePlusHit(t) })
             {

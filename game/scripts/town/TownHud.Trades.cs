@@ -19,7 +19,7 @@ namespace TideToll.Game;
 public partial class TownHud
 {
     /// <summary>The card's height with the first age's four lines (the least height of both cards).</summary>
-    public const float TradesCardH = HudZones.PersonH, TradeLineH = 28, TradeLineTop = 40, TradesFadeSeconds = 0.2f;
+    public const float TradesCardH = HudZones.PersonH, TradeLineH = HudZones.TradesRowH, TradeLineTop = HudZones.TradesTop, TradesFadeSeconds = 0.2f;
     public const float StepPillW = 32, StepPillH = 24, StepHitW = 40, StepHitH = 28, CountCellW = 32, CompactCountW = 28;
     /// <summary>A click acts on the state shown this long ago when the state has just changed.</summary>
     public const float TradesClickLag = 0.3f;

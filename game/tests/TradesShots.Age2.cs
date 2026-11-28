@@ -52,6 +52,8 @@ public partial class TradesShots
         await Frames(20);
         string mix = Mix();
         Save2("t2-card-whole", Shot());
+        // Review item 6: what is drawn at the small orange frame left of the first cottage (x 430, y 418 at 1920 x 1080).
+        if (GetViewport().GetVisibleRect().Size.X >= 1900) ProbeAt(new Vector2(430, 418));
         Column2("t2-card");
         // A new trade's line hovered: the band, its members ringed on the map; then the line's tooltip.
         var line = hud.TradeLineRect(Trade.Cloth);   // the weavers' line (the second age's largest new trade)
@@ -86,6 +88,31 @@ public partial class TradesShots
             await Street2("b");
             Notes.Add($"moment b {Mix()}");
         }
+    }
+
+    /// <summary>Prints every 3D node under the map whose origin is drawn within 24 px of a canvas point (and its parents).</summary>
+    private void ProbeAt(Vector2 p)
+    {
+        void Walk(Node n)
+        {
+            foreach (var ch in n.GetChildren())
+            {
+                if (ch is Node3D n3 && n3.IsVisibleInTree())
+                {
+                    var sp = GetViewport().GetCamera3D()?.UnprojectPosition(n3.GlobalPosition) ?? Vector2.Zero;
+                    if (sp.DistanceTo(p) < 24) GD.Print($"TRADES SHOTS probe {p}: {n3.GetPath()} ({n3.GetType().Name}) at {sp}");
+                    if (ch is MultiMeshInstance3D mm && mm.Multimesh != null)
+                        for (int i = 0; i < mm.Multimesh.VisibleInstanceCount && i < 4000; i++)
+                        {
+                            var w = mm.GlobalTransform * mm.Multimesh.GetInstanceTransform(i);
+                            var ip = GetViewport().GetCamera3D()!.UnprojectPosition(w.Origin);
+                            if (ip.DistanceTo(p) < 24) GD.Print($"TRADES SHOTS probe {p}: {mm.GetPath()} instance {i} at {ip}");
+                        }
+                }
+                Walk(ch);
+            }
+        }
+        Walk(Main.MapOrigin);
     }
 
     private string Mix()

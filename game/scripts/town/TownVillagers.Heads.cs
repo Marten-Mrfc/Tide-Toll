@@ -43,12 +43,13 @@ public partial class TownVillagers
     private readonly bool[] _headFresh = new bool[Capacity];
     private readonly float[] _headSwap = new float[Capacity], _headScale = new float[Capacity];
 
-    /// <summary>The head drawn for villager i now (tests), its scale now (1 at rest), and the largest change of any head's
-    /// scale in the last frame among figures drawn on from the frame before (tests: never a jump; step 3: a figure placed
-    /// afresh after a fast-forward is left out, its head snaps with its whole figure).</summary>
+    /// <summary>The head drawn for villager i now (tests), its scale now (1 at rest), the largest change of any head's
+    /// scale in the last frame (tests: never a jump), and how many figures drawn before were placed afresh in the last
+    /// frame (a fast-forward: every figure and its head snap; tests allow it only right after their own fast-forwards).</summary>
     public int HeadShown(int i) => _headShown[i];
     public float HeadScale(int i) => _headScale[i];
     public float MaxHeadStep { get; private set; }
+    public int PlacedAfresh { get; private set; }
     /// <summary>Heads drawn last frame per kind (tests).</summary>
     public int HeadsDrawn(int kind) => _headCount[kind];
     public int ApronsDrawn => _apronCount;
@@ -85,12 +86,13 @@ public partial class TownVillagers
         Array.Fill(_headScale, 1f);
     }
 
-    private void BeginHeads() { Array.Clear(_headCount); _apronCount = 0; MaxHeadStep = 0f; }
+    private void BeginHeads() { Array.Clear(_headCount); _apronCount = 0; MaxHeadStep = 0f; PlacedAfresh = 0; }
 
     /// <summary>Villager i's head and apron this frame, on the body's transform <paramref name="xf"/>.</summary>
     private void DrawHead(int i, Trade trade, bool fresh, in Transform3D xf, float dt)
     {
         int want = HeadOf(i, trade);
+        bool wasDrawn = _headShown[i] >= 0;
         if (fresh || _headShown[i] < 0) { _headShown[i] = (sbyte)want; _headWant[i] = (sbyte)want; _headSwap[i] = 0f; }
         else if (want != _headWant[i])
         {
@@ -112,8 +114,8 @@ public partial class TownVillagers
                 s = u * u * (3f - 2f * u);
             }
         }
-        // A fast-forward (the figure placed afresh, as every figure is then) snaps by design: not a head's change.
-        if (!fresh) MaxHeadStep = Math.Max(MaxHeadStep, Math.Abs(s - _headScale[i]));
+        if (fresh && wasDrawn) PlacedAfresh++;
+        MaxHeadStep = Math.Max(MaxHeadStep, Math.Abs(s - _headScale[i]));
         _headScale[i] = s;
         int k = _headShown[i];
         float ws = k == HelperHeads || k == MillerHead ? WearScale : 1f;   // the kerchief and the cap (a trial: 1 = as modelled)

@@ -201,6 +201,7 @@ public sealed class MessageQueue
     {
         var c = Current;
         if (Now == Phase.Hold && !c.UntilClicked && _held >= c.Stay * 0.75f) { Leave(); return; } // seen enough
+        if (Stale != null && Stale(c)) { Leave(); return; } // no longer true: it does not wait to come back
         c.Waited = 0f;
         c.Again = true;
         _wait.Insert(0, c);

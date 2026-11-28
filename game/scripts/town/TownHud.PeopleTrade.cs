@@ -33,6 +33,8 @@ public partial class TownHud
     /// <summary>The cap of a trade on the open card (tests click it), and whether it shows as current / liked.</summary>
     public Rect2 TradeCapRect(Trade t) => _caps[CapIndex(t)].Visible ? _caps[CapIndex(t)].GetGlobalRect() : new Rect2();
     public bool TradeCapCurrent(Trade t) => _capLook[CapIndex(t)] == 2;
+    /// <summary>The look of a cap now: 0 rest, 1 hovered, 2 current (tests).</summary>
+    public int TradeCapLook(Trade t) => _capLook[CapIndex(t)];
     public bool TradeCapLiked(Trade t) => _capFold[CapIndex(t)].Visible;
     private static int CapIndex(Trade t) => t == Trade.None ? TradeLines - 1 : (int)t - 1;
     /// <summary>Whether the word "Trade" shows before the caps, and the caps' width now (pixels), for tests.</summary>
@@ -53,7 +55,9 @@ public partial class TownHud
         int r = UiKit.U(s, 4);
         _capCurrent = PillStyle(UiKit.PaperDarker, Math.Max(1, UiKit.U(s, 2)), UiKit.Ink, r);
         _capRest = PillStyle(UiKit.Paper, 1, UiKit.Muted, r);
-        _capHover = PillStyle(UiKit.PaperLight, 1, UiKit.Ink, r);
+        // Review of step 3, item 9: the hovered cap's border one step lighter (Packed earth) than the current one's Ink, so
+        // two caps never look chosen at once.
+        _capHover = PillStyle(UiKit.PaperLight, 1, Palette.PackedEarth, r);
         for (int k = 0; k < TradeLines; k++)
         {
             var tr = TradeOrder[k];
@@ -179,6 +183,16 @@ public partial class TownHud
         return null;
     }
 
+    /// <summary>What a trade does, after "Weaver: " on its cap's tooltip (by (int)Trade).</summary>
+    private static readonly string[] CapDoes =
+    {
+        "works where it pays most", "draws water and carries it home", "brings in the grain", "grinds the grain into flour",
+        "brings in the wool", "makes the cloth", "carries grain and flour to the boats",
+    };
+
+    /// <summary>Review of step 3, item 8: what the trade does and what a click does. "Weaver: makes the cloth. Click to
+    /// make Rohese a weaver."; the liked one says so ("Rohese likes this work, +5%."); the current one says whose choice it
+    /// is and, when it is yours, that a click gives the villager back to the town.</summary>
     private string? PersonCapTip(Control owner)
     {
         for (int k = 0; k < TradeLines; k++)
@@ -187,13 +201,14 @@ public partial class TownHud
             var t = _drv.Town;
             var v = t.Villager(SelectedVillager);
             var tr = TradeOrder[k];
-            string name = TradeTitle[(int)tr];
+            string who = t.VillagerName(SelectedVillager);
             int likes = (int)Math.Round(TownRules.TradeLikes * 100);
-            string s = tr == Trade.None ? "Helper: no trade, works where it pays best"
-                : name + (v.Likes == tr ? (likes > 0 ? $": likes this work, +{likes}%" : ": likes this work") : "");
-            if (v.Trade != tr) return s;
-            // Its current cap: yours, or the town's.
-            return v.TradeByPlayer ? s + ". Set by you: click to give it back to the town" : s + ". The town's choice";
+            var sb = new System.Text.StringBuilder(TradeTitle[(int)tr]).Append(": ").Append(CapDoes[(int)tr]).Append('.');
+            if (tr != Trade.None && v.Likes == tr) sb.Append(' ').Append(who).Append(likes > 0 ? $" likes this work, +{likes}%." : " likes this work.");
+            if (v.Trade != tr) sb.Append(" Click to make ").Append(who).Append(tr == Trade.None ? " a Helper." : " a " + TradeOne[(int)tr] + ".");
+            else if (v.TradeByPlayer) sb.Append(' ').Append(who).Append("'s trade, chosen by you. Click to give ").Append(who).Append(" back to the town.");
+            else sb.Append(' ').Append(who).Append("'s trade, chosen by the town.");
+            return sb.ToString();
         }
         return null;
     }

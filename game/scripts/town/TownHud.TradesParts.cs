@@ -129,8 +129,9 @@ public partial class TownHud
             if (t == Trade.None) { Caption.Text = HelpersCaption; Minus.Hit.Visible = false; Plus.Hit.Visible = false; }
             else
             {
-                Minus.Act = () => { var tv = hud._drv.Town.TradeInfo(Trade); hud._drv.Town.SetTradeCount(Trade, tv.Members - 1); };
-                Plus.Act = () => { var tv = hud._drv.Town.TradeInfo(Trade); hud._drv.Town.SetTradeCount(Trade, tv.Members + 1); };
+                // Code review 6: no clicks while the card changes form (the rows are fading or not shown).
+                Minus.Act = () => { if (hud._formT >= 0f) return; var tv = hud._drv.Town.TradeInfo(Trade); hud._drv.Town.SetTradeCount(Trade, tv.Members - 1); };
+                Plus.Act = () => { if (hud._formT >= 0f) return; var tv = hud._drv.Town.TradeInfo(Trade); hud._drv.Town.SetTradeCount(Trade, tv.Members + 1); };
             }
             Row.AddChild(Caption);
             Arrange(false);
@@ -285,7 +286,7 @@ public partial class TownHud
         sb.Append("\nMembers ").Append(tv.Members);
         // n7 step 3: the porters have no work places (the landing's berths are the boats').
         if (tr != Trade.None && tv.Places > 0) sb.Append("\nWork places ").Append(tv.Places).Append(" (the others are on the road)");
-        else if (tr != Trade.None) sb.Append("\nNo work places: they carry to the landing");
+        else if (tr == Trade.Boat) sb.Append("\nNo work places: they carry to the landing");
         if (tv.Waiting > 0) sb.Append("\nWaiting now ").Append(tv.Waiting);
         if (tr != Trade.None && tv.Away > 0) sb.Append("\nAway now ").Append(tv.Away).Append(" (at another trade's work)");
         if (tr != Trade.None && (tv.WorkBonus > 0 || tv.WorthBonus > 0))

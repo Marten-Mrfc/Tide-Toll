@@ -76,6 +76,8 @@ public static class LayoutFixture
             // n7 step 3: the Trades card's lines and cells show as their form and the open trades say (a closed trade's
             // line, or a name in the compact form, is not made visible).
             // The word "Trade" before the caps likewise: the card drops it when the caps need the line.
+            // Code review 7: every count two figures wide and bold (a count you set), the widest a cell must hold.
+            if (path.StartsWith("Trades/") && path.EndsWith("/Count")) l.AddThemeFontOverride("font", UiKit.TabBold);
             if (path.StartsWith("Trades/") || path == "Person/TradeLabel") continue;
             l.GetParent<Control>().Visible = true;
             l.Visible = true;

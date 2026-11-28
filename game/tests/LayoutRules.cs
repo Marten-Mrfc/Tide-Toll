@@ -75,7 +75,7 @@ public static partial class LayoutRules
             if (!allowed && r.Grow(-1).Intersects(middle)) fail("4-middle", id, canvas, $"{name} {r} enters the middle {middle}");
         }
         CheckFit(hud, z, id, canvas, fail, ref checks);
-        CheckTrades(hud, z, id, canvas, fail, ref checks);
+        CheckTrades(hud, main.Driver.Town, z, id, canvas, fail, ref checks);
         CheckRows(hud, id, canvas, fail, ref checks);
         CheckShop(hud, id, canvas, fail, ref checks);
         CheckTips(hud, z, id, canvas, fail, ref checks);
@@ -167,6 +167,9 @@ public static partial class LayoutRules
                 checks++;
                 string? why = TextCut(l);
                 if (why != null) fail("3-text", id, canvas, $"{nm} '{Short(l.Text)}': {why}");
+                checks++;
+                string? cut = TextClipped(l);
+                if (cut != null) fail("3-clip", id, canvas, $"{nm} '{Short(l.Text)}': {cut}");
             }
             if (k is PanelContainer or Panel)
             {

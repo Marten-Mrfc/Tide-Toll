@@ -189,7 +189,7 @@ public partial class TownHud
         if (id != _cardFor)
         {
             _cardFor = id; _cardSig = int.MinValue; _cardCountSig = int.MinValue;
-            // n7 trades: one size for both cards (HudZones.PersonH, 156): the title with its trade, the like and the
+            // n7 trades: one size for both cards (step 3: the Trades card's height, TownHud.TradesForm.cs): the title with its trade, the like and the
             // home, now, the counts, the Trade caps (TownHud.PeopleTrade.cs).
         }
         PersonTradeFrame(t, id, v);

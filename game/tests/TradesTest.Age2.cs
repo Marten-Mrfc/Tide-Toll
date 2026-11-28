@@ -33,6 +33,7 @@ public partial class TradesTest
         town.DrainEvents(ev);
         Check(town.HasCharter, "the bot reached the charter");
         Main.Driver.Adopt(town);
+        FastForwarded();
         Main.Driver.SetSpeed(1);
         await Run(10);
         hud.Select(-1);
@@ -56,10 +57,23 @@ public partial class TradesTest
         {
             Main.Driver.SetPaused(true);
             Main.Driver.RunBot(bot, t => OpenLines() >= 5, 20 * 60 * 60);
+            FastForwarded();
             Main.Driver.SetPaused(false);
         }
-        await Run(_fps / 2);
-        Check(hud.TradesLinesOpen >= 5 && !hud.TradesCompactForm && hud.TradesFormWaiting, $"with the pointer on the card the form waits ({hud.TradesLinesOpen} lines, compact {hud.TradesCompactForm}, waiting {hud.TradesFormWaiting})");
+        // Code review 1: while the change of form waits for the pointer nothing on the card changes (its lines, its height)
+        // and it stays inside its room in every frame.
+        var zs = new HudZones(SmallCanvas, SmallScale);
+        float roomEnd = zs.Person.Position.Y + zs.PersonRoomPx + 1, h0 = hud.TradesCardRect.Size.Y, worstEnd = 0f;
+        int waitFrames = 0;
+        for (int k = 0; k < _fps / 2; k++)
+        {
+            await Frames(1); Sample();
+            var r = hud.TradesCardRect;
+            worstEnd = Math.Max(worstEnd, r.End.Y);
+            if (hud.TradesFormWaiting) waitFrames++;
+            Check(hud.TradesLinesOpen == 4 && Math.Abs(r.Size.Y - h0) < 0.5f, $"while the form waits the card keeps its lines and height ({hud.TradesLinesOpen} lines, {r.Size.Y} high, was {h0})");
+        }
+        Check(OpenLines() >= 5 && !hud.TradesCompactForm && hud.TradesFormWaiting && waitFrames >= _fps / 2 - 1, $"with the pointer on the card the form waits ({OpenLines()} open, {hud.TradesLinesOpen} on the card, compact {hud.TradesCompactForm}, waiting {hud.TradesFormWaiting})");
         var off = new Vector2(SmallCanvas.X / 2, SmallCanvas.Y / 2);
         TestInput.Motion(off); Input.WarpMouse(off);
         int frames = 0;
@@ -71,15 +85,20 @@ public partial class TradesTest
             if (hud.TradesFormSwitching) frames++;
             if (last >= 0) worst = Math.Max(worst, Math.Abs(a - last));
             last = a;
+            worstEnd = Math.Max(worstEnd, hud.TradesCardRect.End.Y);
         }
-        Check(hud.TradesCompactForm && !hud.TradesFormSwitching, "the pointer gone, the card takes the compact form");
+        Check(worstEnd <= roomEnd, $"the card stays inside its room in every frame, waiting and changing ({worstEnd:0.0}, room ends {roomEnd:0.0})");
+        Check(hud.TradesCompactForm && !hud.TradesFormSwitching && hud.TradesLinesOpen == OpenLines(), "the pointer gone, the card takes the compact form with the new line");
         Check(frames >= Math.Max(2, (int)(0.15f * _fps)) && worst <= 0.5f, $"the change of form fades over frames ({frames} frames, largest step {worst:0.00})");
+        Check(hud.TradesRearrangeAlpha == 0f, $"the lines are rearranged at nothing shown (opacity {hud.TradesRearrangeAlpha})");
+        Notes.Add($"waited={waitFrames} roomend={worstEnd:0}/{roomEnd:0}");
         _worstAlphaStep = Math.Max(_worstAlphaStep, worst);
         hud.ForceCanvas(null);
         await Run(4);
         // The bot until the pasture and the weaver's cottage are given.
         Main.Driver.SetPaused(true);
         Main.Driver.RunBot(bot, t => t.TradeOpen(Trade.Wool) && t.TradeOpen(Trade.Cloth), 20 * 60 * 60);
+        FastForwarded();
         Check(T.TradeOpen(Trade.Wool) && T.TradeOpen(Trade.Cloth), "the bot opened the pasture and the weaver's cottage");
         Main.Driver.SetPaused(false);
         // Counts of at least two in the new trades through the calls, then handed back to the town.
@@ -103,7 +122,7 @@ public partial class TradesTest
         var tr = hud.TradesCardRect;
         int n = OpenLines();
         Check(n >= 6 && hud.TradesLinesOpen == n && !hud.TradesCompactForm, $"a line per open trade in the full form at 1920 x 1080 ({hud.TradesLinesOpen}, open {n}, compact {hud.TradesCompactForm})");
-        Check(Near(tr.Position, z.Person.Position) && Math.Abs(tr.Size.Y - z.TradesCard(n).Size.Y) <= 1 && Math.Abs(tr.Size.Y - UiKit.U(s, 40 + n * 28 + 4)) <= 1,
+        Check(Near(tr.Position, z.Person.Position) && Math.Abs(tr.Size.Y - z.TradesCard(n).Size.Y) <= 1 && Math.Abs(tr.Size.Y - UiKit.U(s, HudZones.TradesFullUnits(n))) <= 1,
             $"the card as tall as its {n} lines ({tr} vs {z.TradesCard(n)})");
         float y = -1;
         foreach (var t in TownHud.TradeOrder)
@@ -123,6 +142,8 @@ public partial class TradesTest
         await Run(_fps);
         int shepherds = T.TradeInfo(Trade.Wool).Members;
         Check(hud.TradeHovered == (int)Trade.Wool && vil.TradeRingsFor == (int)Trade.Wool && vil.TradeRingsDrawn == Math.Min(shepherds, vil.Drawn), $"hovering the Shepherds' line rings them ({vil.TradeRingsDrawn} of {shepherds})");
+        Check(vil.TradeRingStrawPx >= 2f && vil.TradeRingInkPx >= 0.99f, $"the rings at least 2 px of straw with an ink line ({vil.TradeRingStrawPx:0.0} + {vil.TradeRingInkPx:0.0} px)");
+        Notes.Add($"ring1080={vil.TradeRingStrawPx:0.0}+{vil.TradeRingInkPx:0.0}px");
         Check(hud.TipText.StartsWith("Shepherds bring in the wool.") && hud.TipText.Contains("Members " + shepherds), $"the Shepherds' tooltip ('{hud.TipText}')");
         if (Open(Trade.Boat))
         {
@@ -202,6 +223,19 @@ public partial class TradesTest
         }
         bool fits = UiKit.U(s, TownHud.TradeCapsX) + caps * UiKit.U(s, TownHud.TradeCapW) + (caps - 1) * UiKit.U(s, TownHud.TradeCapGap) <= card.Size.X - UiKit.U(s, 12);
         Check(hud.TradeCapsLabelShown == fits, $"{caps} caps: the word Trade shows only where they fit after it (shown {hud.TradeCapsLabelShown}, fits {fits})");
+        // Review items 8 and 9: a cap's tooltip says what the trade does and what a click does; the hovered cap is not
+        // drawn as the current one.
+        var other = T.Villager(who).Trade == Trade.Cloth ? Trade.Wool : Trade.Cloth;
+        var oc = hud.TradeCapRect(other).GetCenter();
+        TestInput.Motion(oc); Input.WarpMouse(oc);
+        await Run(_fps);
+        string name = T.VillagerName(who);
+        Check(hud.TipText.StartsWith(other == Trade.Cloth ? "Weaver: makes the cloth." : "Shepherd: brings in the wool.") && hud.TipText.Contains("Click to make " + name), $"the cap's tooltip says what the trade does and what a click does ('{hud.TipText}')");
+        Check(hud.TradeCapLook(other) == 1 && hud.TradeCapLook(T.Villager(who).Trade) == 2, "the hovered cap is drawn hovered, the current one current");
+        var cc = hud.TradeCapRect(T.Villager(who).Trade).GetCenter();
+        TestInput.Motion(cc); Input.WarpMouse(cc);
+        await Run(_fps);
+        Check(hud.TipText.Contains(name + "'s trade, chosen by"), $"the current cap's tooltip says whose choice it is ('{hud.TipText}')");
         // A click on the last new trade's cap sets it; again hands the villager back.
         var last = Open(Trade.Boat) ? Trade.Boat : Trade.Cloth;
         if (T.Villager(who).Trade == last) last = Trade.Wool;
@@ -245,6 +279,11 @@ public partial class TradesTest
         TestInput.Motion(at); Input.WarpMouse(at);
         await Run(_fps);
         Check(hud.TipText.StartsWith("Weavers make the cloth."), $"the cell's tooltip names it ('{hud.TipText}')");
+        Check(Main.Villagers.TradeRingStrawPx >= 2f && Main.Villagers.TradeRingInkPx >= 0.99f, $"at 150 the rings at least 2 px of straw with an ink line ({Main.Villagers.TradeRingStrawPx:0.0} + {Main.Villagers.TradeRingInkPx:0.0} px)");
+        Notes.Add($"ring150={Main.Villagers.TradeRingStrawPx:0.0}px");
+        // Review item 10: the tooltip whole on the screen and the top layer (opaque, nothing drawn over it).
+        Check(new Rect2(Vector2.Zero, SmallCanvas).Grow(0.5f).Encloses(hud.TipShownRect) && hud.TipShownRect.Size.X > 0, $"the tooltip is whole on the screen ({hud.TipShownRect})");
+        Check(hud.TipIsTopLayer, "the tooltip is opaque and drawn above everything else");
         int shepherds = T.TradeInfo(Trade.Wool).Members;
         await Click(hud.TradePlusHit(Trade.Wool).GetCenter());
         await Run(_fps / 2);

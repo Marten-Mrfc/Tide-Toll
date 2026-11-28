@@ -167,6 +167,7 @@ public partial class TradesTest
         Check(row >= 0, "the Training row is listed");
         Main.Driver.SetPaused(true);
         for (int k = 0; k < 400 && T.Coin < T.TrainingPrice; k++) Main.Driver.Advance(10);
+        FastForwarded();
         Main.Driver.SetPaused(false);
         int before = T.Training;
         Check(T.TrainingLockReason.Length == 0, $"Training can be bought ('{T.TrainingLockReason}')");

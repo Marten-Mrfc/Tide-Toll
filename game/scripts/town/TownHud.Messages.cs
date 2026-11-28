@@ -22,7 +22,7 @@ public partial class TownHud
     /// <summary>Priorities (message-system section 1).</summary>
     public const int PrioTrouble = 4, PrioMoment = 3, PrioDrive = 2, PrioLevel = 1;
     public const int NoteAchievement = 3, NoteBuilding = 2, NoteOther = 1;
-    private const int KindTrouble = 1, KindLevel = 2, KindDrive = 3, KindAge = 4;
+    private const int KindTrouble = 1, KindLevel = 2, KindDrive = 3, KindAge = 4, KindCharter = 5;
 
     private readonly MessageQueue _large = new()
     {
@@ -67,6 +67,8 @@ public partial class TownHud
         {
             KindLevel or KindAge => it.About < _drv.Town.Level,
             KindDrive => !_drv.Town.Drive.Active,
+            // Review of n7 step 3: "Ring in the next age when you are ready" is no longer true once it is rung in.
+            KindCharter => _drv.Town.NextAgeRung,
             _ => false,
         };
         _notes.Shown = it => PlayFor(it.Sound);
@@ -93,14 +95,14 @@ public partial class TownHud
         LastNote = line;
         _bannerAt = null;
         // A level banner still waiting is old news once the next level comes: the newest level speaks for both.
-        int kind = trouble ? KindTrouble : head.StartsWith("Level ") ? KindLevel : head == Town.DriveName ? KindDrive : head == AgeBannerHead ? KindAge : 0;
+        int kind = trouble ? KindTrouble : head.StartsWith("Level ") ? KindLevel : head == Town.DriveName ? KindDrive : head == AgeBannerHead ? KindAge : head == CharterBannerHead ? KindCharter : 0;
         int about = _drv.Town.Level;
         if (kind == KindLevel && int.TryParse(head.AsSpan(6), out int lv)) about = lv;
         if (kind == KindLevel) _large.DropWaiting(KindLevel);
         _large.Push(head, text, priority, trouble ? 0f : stay, sound, false, kind, about);
     }
 
-    public const string AgeBannerHead = "A new age";
+    public const string AgeBannerHead = "A new age", CharterBannerHead = "The charter";
 
     /// <summary>Trouble (a save that failed or could not be read): the Message zone, brick border, until clicked.</summary>
     public void Trouble(string text) => Large("Something went wrong", text, PrioTrouble, 0f, "", trouble: true);
