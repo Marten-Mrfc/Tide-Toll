@@ -24,19 +24,26 @@ public partial class TradesShots
         int ticks = 0;
         while (!town.HasCharter && ticks < 20 * 60 * 60 * 10) { town.Step(); bot.Act(town); ticks++; if (ticks % 600 == 0) town.DrainEvents(ev); }
         Check(town.HasCharter, "the bot reached the charter");
+        GD.Print($"TRADES SHOTS age2: charter at tick {ticks}");
         for (int h = 0; h < TownHud.FirstHints.Length; h++) Settings.GameSettings.Current?.SetHintSeen(h);
         Main.Driver.Adopt(town);
         await Frames(10);
-        T.RingNextAge();
         var hud = Main.Hud;
-        for (int k = 0; k < 2400 && !hud.AgePageOpen; k++) await Frames(1);
+        // Rung in by its key (as a player does; the page turns over the town, then the age's page opens).
+        await Key(Godot.Key.N);
+        GD.Print($"TRADES SHOTS age2: key rang in {T.NextAgeRung}, turning {hud.PageTurning}");
+        int fr = 0;
+        for (; fr < 900 && !hud.AgePageOpen; fr++) await Frames(1);
+        GD.Print($"TRADES SHOTS age2: page open {hud.AgePageOpen} after {fr} frames");
         if (hud.AgePageOpen) { await Frames(30); await Click(GetViewport().GetFinalTransform() * hud.AgePageClose.GetGlobalRect().GetCenter()); }
         for (int k = 0; k < 600 && (hud.AgePageOpen || hud.PageTurning); k++) await Frames(1);
+        GD.Print($"TRADES SHOTS age2: rung in, page open {hud.AgePageOpen}");
         bot.PlayOn = true;
         Main.Driver.SetPaused(true);
         long t0 = T.Tick;
         Main.Driver.RunBot(bot, t => t.TradeOpen(Trade.Wool) && t.TradeOpen(Trade.Cloth) && t.Tick - t0 >= minutes[0] * 60L * TownRules.TickHz, 20 * 60 * 60);
         Check(T.TradeOpen(Trade.Wool) && T.TradeOpen(Trade.Cloth), "the pasture and the weaver's cottage are given");
+        GD.Print($"TRADES SHOTS age2: {Mix()}");
         Main.Driver.SetSpeed(1);
         Main.Driver.SetPaused(false);
         await Frames(60);
@@ -71,7 +78,9 @@ public partial class TradesShots
         Notes.Add($"age2 {mix} compact={hud.TradesCompactForm} who={who}");
         if (minutes.Length > 1 && minutes[1] > minutes[0])
         {
-            Main.Driver.RunBot(bot, t => t.Tick - t0 >= minutes[1] * 60L * TownRules.TickHz, 20 * 60 * 60);
+            // The second moment: that many minutes after the first (the first waits for the pasture and the weaver's too).
+            long t1 = T.Tick;
+            Main.Driver.RunBot(bot, t => t.Tick - t1 >= (minutes[1] - minutes[0]) * 60L * TownRules.TickHz, 20 * 60 * 60);
             Main.Driver.SetPaused(false);
             await Frames(60);
             await Street2("b");
