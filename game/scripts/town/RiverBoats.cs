@@ -12,7 +12,7 @@ namespace TideToll.Game;
 /// second draw the same boat). Hulls are the simulation's: TownRulesRiver.BoatLength and BoatHalfBeam. On the water
 /// (RiverBoats.Life.cs): bob and roll, the rowboat's oars, the barge's sweeps, a V wake that grows with speed, a loaded
 /// boat lower in the water, a pennant on a full one leaving; at the quay the mooring line and the gangplank. The landing's
-/// signs, yard and crane are <see cref="RiverLanding"/>; the course (<see cref="CourseRiver"/>) now only carries the
+/// signs, yard and crane are <see cref="RiverLanding"/>; <see cref="CourseRiver"/> carries the
 /// banks (the harbour pool included), the berths and the posts as the simulation has them.
 /// </summary>
 public partial class RiverBoats : Node3D
@@ -53,10 +53,9 @@ public partial class RiverBoats : Node3D
     }
     /// <summary>Night 6: the floating label is gone (the berth's sign says it, <see cref="RiverLanding.SignText"/>).</summary>
     public string LabelText(int i) => "";
-    /// <summary>For tests: the drawn boat's bow (the simulation's heading convention), course distance behind the
-    /// simulation, speed (cells a second), and its follower.</summary>
+    /// <summary>For tests: the drawn boat's bow (the simulation's heading convention) and the pose and phase read from the
+    /// simulation (<see cref="BoatFollower"/>).</summary>
     public double ShownHeading(int i) => i < DrawnHeading.Length ? DrawnHeading[i] : 0;
-    public double Behind(int i) => i < _f.Length ? _f[i].Lag : 0;
     public BoatFollower? Follower(int i) => i < _f.Length ? _f[i] : null;
     public CourseRiver? Course => _river;
     public bool IsBarge(int i) => i < _barged.Length && _barged[i];
@@ -74,19 +73,19 @@ public partial class RiverBoats : Node3D
         drv.Stepped += OnTick;
     }
 
-    /// <summary>The course for this town's river: the smoothed middle line, the water's edges per row, the berths and
-    /// waiting places, and the crossings a waiting boat keeps clear of.</summary>
+    /// <summary>The river as drawn for this town: the simulation's water edges per row (the harbour pool included), its
+    /// berths and waiting places, and the crossings a waiting boat's post keeps clear of.</summary>
     private void MakeCourse(Town t, RiverPlan rp)
     {
         int n = t.Plan.Map.Size;
         // (round 9: the simulation's banks, the harbour pool included, its berths and post, its quay)
         var west = new double[n]; var east = new double[n];
         for (int y = 0; y < n; y++) { west[y] = rp.West[y]; east[y] = rp.East[y]; }
-        var shape = CourseShape.Game();
+        var shape = new CourseShape();
         shape.ClearRows = new[] { rp.FordRow, rp.FerryRow, rp.FootRow, rp.DrawRow };
         shape.DrawRow = rp.DrawRow;
-        shape.BerthSpread = 0; shape.QuayFace = Town.QuayFace; shape.Clear = Town.QuayOff;
-        _river = new CourseRiver(shape, rp.CourseX, west, east, rp.BerthY, rp.WaitY, rp.LandingRow);
+        shape.QuayFace = Town.QuayFace; shape.Clear = Town.QuayOff;
+        _river = new CourseRiver(shape, west, east, rp.BerthY, rp.WaitY, rp.LandingRow);
         _plan = rp;
     }
 
@@ -121,7 +120,7 @@ public partial class RiverBoats : Node3D
             _sig[i] = int.MinValue;
             _cargoGood[i] = Good.None;
             _seenId[i] = -1;
-            _f[i] = new BoatFollower(_river!);
+            _f[i] = new BoatFollower();
         }
     }
 
@@ -190,7 +189,7 @@ public partial class RiverBoats : Node3D
         double want = Math.Atan2(-uy, -ux), h = want;
         if (!fresh && !jump)
         {
-            double d = BoatPath.Wrap(want - f.Heading), m = MaxTurn * TownRules.Dt;
+            double d = CourseRiver.Wrap(want - f.Heading), m = MaxTurn * TownRules.Dt;
             h = f.Heading + Math.Clamp(d, -m, m);
         }
         double speed = Math.Sqrt((v.X - v.PrevX) * (v.X - v.PrevX) + (v.Y - v.PrevY) * (v.Y - v.PrevY)) / TownRules.Dt;
@@ -222,7 +221,7 @@ public partial class RiverBoats : Node3D
         _row[i].Visible = !isBarge; _barge[i].Visible = isBarge;
         // (the simulation's own place between its last two ticks: the drawn boat is the simulation's)
         double x = v.PrevX + (v.X - v.PrevX) * a, y = v.PrevY + (v.Y - v.PrevY) * a;
-        double h = _ph[i] + BoatPath.Wrap(f.Heading - _ph[i]) * a;
+        double h = _ph[i] + CourseRiver.Wrap(f.Heading - _ph[i]) * a;
         b.Position = new Vector3((float)x * Cell, 0, (float)y * Cell);
         b.Rotation = new Vector3(0, TownVillagers.HeadingYaw(h), 0);
         DrawnHeading[i] = h;

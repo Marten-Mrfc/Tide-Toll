@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # game-boats (n6): the boats, the landing and the crane (game/tests/BoatsTest.cs) on a real second age, sampled every
-# frame at fixed 60, 30 and 120 frames a second: steps and turns between frames, never ahead of the simulation and
-# within the sheet's distances, no hulls overlapping or touching a bank, the quay or a lowered drawbridge, the crane's
+# frame at fixed 60, 30 and 120 frames a second (and a pool map, seed 3, and the stack map, seed 19, at 60): steps
+# and turns between frames, drawn where the simulation has them, no hulls overlapping or touching a bank, the quay or a lowered drawbridge, the crane's
 # lifts adding up to the loads, allocation. Used by tools/check.sh; logs in build/check-logs/boats-*.log.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,6 +16,15 @@ for fps in 60 30 120; do
     echo "   FAILED at $fps fps:"; grep -E "FAIL" "$LOGS/boats-$fps.log" | head -5 | sed 's/^/   /'; fail=1
   fi
   grep -E '^BOATS PASS' "$LOGS/boats-$fps.log" | sed 's/^/   /'
+done
+# n6 round 9 (the code review): a map with a harbour pool (seed 3) and the stack map (seed 19), at 60 fps.
+for seed in 3 19; do
+  echo "-- game-boats on seed $seed at 60 fps"
+  if ! "$ROOT/tools/godot-test.sh" 'BOATS PASS' timeout 1500 "$GODOT" --headless --path "$ROOT/game" --audio-driver Dummy --fixed-fps 60 \
+      res://tests/boats.tscn --quit-after 2000000 -- --fps=60 --seed="$seed" >"$LOGS/boats-s$seed.log" 2>&1; then
+    echo "   FAILED on seed $seed:"; grep -E "FAIL" "$LOGS/boats-s$seed.log" | head -5 | sed 's/^/   /'; fail=1
+  fi
+  grep -E '^BOATS PASS' "$LOGS/boats-s$seed.log" | sed 's/^/   /'
 done
 # The same river at every frame rate: every boat's place each game second (written by the test) must agree between
 # 60, 30 and 120 fps within 0.01 cells and 0.01 rad.

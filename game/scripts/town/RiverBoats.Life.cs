@@ -77,7 +77,7 @@ public partial class RiverBoats
         float speed = (float)f.Speed, s01 = Math.Clamp(speed / 3f, 0f, 1f);
         if (live && v.Loaded > _lastLoaded[i]) { _lastLoad[i] = v.Loaded - _lastLoaded[i]; }
         if (live) _lastLoaded[i] = v.Loaded;
-        bool lying = live && f.Lag < 0.08 && speed < 0.2 && v.Phase is BoatPhase.Moored or BoatPhase.Waiting;
+        bool lying = live && speed < 0.2 && v.Phase is BoatPhase.Moored or BoatPhase.Waiting;
         // Oars and sweeps: shipped while it lies still, out and sweeping otherwise (holding station: slow strokes).
         // (the ship state is decided per tick, RiverBoats.ShipTick; drawn eased toward it)
         _shipShown[i] = Ease(_shipShown[i], _ship[i], 2.0f, dt);
@@ -86,7 +86,7 @@ public partial class RiverBoats
         float sw = MathF.Sin(_stroke[i]), amp = (0.15f + 0.3f * s01) * (1 - ship);
         PoseSweeps(t, i, barge, ship, _stroke[i], amp);
         // Float: bob, roll, pitch; the lean into bends; the draught; the surge of each stroke.
-        double turnRate = dt > 0 ? BoatPath.Wrap(f.Heading - _lastHead[i]) / dt : 0;
+        double turnRate = dt > 0 ? CourseRiver.Wrap(f.Heading - _lastHead[i]) / dt : 0;
         _lastHead[i] = f.Heading;
         float leanTo = Math.Clamp((float)(turnRate * speed) * 0.08f, -0.07f, 0.07f);
         _lean[i] = Ease(_lean[i], leanTo, 0.25f, dt);
@@ -118,7 +118,7 @@ public partial class RiverBoats
     private void Moorings(Town t, int i, BoatView v, BoatFollower f, bool live, double dt)
     {
         // A boat waiting for a berth lies on a line to its post.
-        bool atPost = live && v.Phase == BoatPhase.Waiting && f.Slot >= 0 && f.Lag < 0.1 && f.Speed < 0.3;
+        bool atPost = live && v.Phase == BoatPhase.Waiting && f.Slot >= 0 && f.Speed < 0.3;
         if (atPost || (f.Phase == BoatPhase.Waiting && _lineA[i] > 0.01f) || (_postLine[i] && _lineA[i] > 0.01f))
         {
             _postLine[i] = true;
@@ -136,7 +136,7 @@ public partial class RiverBoats
             return;
         }
         int k = f.Berth;
-        bool atQuay = live && k >= 0 && v.Phase == BoatPhase.Moored && f.Lag < 0.1 && f.Speed < 0.3;
+        bool atQuay = live && k >= 0 && v.Phase == BoatPhase.Moored && f.Speed < 0.3;
         bool soon = LeavingSoon(i, v);
         _lineA[i] = Ease(_lineA[i], atQuay && !soon ? 1f : 0f, soon ? 1.6f : 1.1f, dt);
         _plankA[i] = Ease(_plankA[i], atQuay && !soon && _lineA[i] > 0.6f ? 1f : 0f, soon ? 2.0f : 1.0f, dt);

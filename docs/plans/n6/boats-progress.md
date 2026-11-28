@@ -993,3 +993,70 @@ Run by me, timing checks under `tools/with-heavy-lock.sh`:
   6.71 ms of CPU (gate 6)" at 60, which passed on the rerun). A copy of `claude/prototype-1` (2139535) run the same way
   passes at all three rates; this branch before the trades' merge passed at all three (12:08). Not the pool's shader
   (the main branch's ground shader in this branch fails the same). Cause not found by the deadline.
+
+## Round 9, the code review (from 14:40 UTC; items A to D)
+
+### A. The line's precision, three levels, new towns Whole
+- The line kept in the water between its samples (`Town.KeepLineInWater`, `TownRiverLine.cs`): every hundredth of a
+  row from 0 to the map's end each kind's hull keeps half of `BankKeep` off both banks; where it does not, the two
+  samples about it are pushed off by the shortfall (at most 12 passes). The pool's carving accepts a pool only with
+  `Margin + 0.01` of room, so the line's push never costs the margin.
+- Every plan carries a level (`RiverPlan.Level`), a function of the seed: Whole (the proof passes, berths pass each
+  other), Stack (the proof passes with nobody passing a boat at the lower berth), Solo (one boat on the map at a time).
+  5000 seeds: **Whole 4639, Stack 361, Solo 0; 0 plans fail the proof of their level.**
+- A new town draws its seed again until its level is Whole (`TownRiverPlanner.DrawWholeSeed`, `Main.NewTown`).
+- Tests: `EveryPlanHasALevelWhoseProofPasses` (seeds 1 to 200 in the fast set: Whole 186, Stack 14), its Gate twin over
+  5000, `ANewTownIsAlwaysWhole` (300 new towns, 17 seeds drawn again), `ARiverPlanIsBuiltQuickly` (C12: 94 ms a map,
+  bound 400 ms).
+- **The stack's pacing is unmeasured**: the bands are measured on seeds 1 to 10, all Whole. One line for the stack
+  map, seed 19, two bots: below (`bands --seeds 19-19`).
+
+### B. The rule's faults
+- B2, the post-0 deadlock: a new boat was given post 0 while a boat given berth 1 still lay there; the boat going out
+  waited for it, it for the post, the one at the post for the one going out. Fixed: a waiting place another boat lies
+  at is not free (`WaitPlaceLying`). `TownBoatCasesTests.TheBoatAtThePostGivenABerthDoesNotLockTheRiver` builds the state
+  by hand and checks every tick that no new boat is given a place another lies at (without the fix: "boat 3 sent to
+  waiting place 0 at 0.0 s while a boat lay there"), then that Z moors and the river never stands still longer than
+  the traffic test's bound. Liveness in `TownBoatTrafficTests`: the longest time nothing on the river moves while a
+  boat wants to, asserted at most `WaitMax` (90 s; plus a barge's patience on a stack map).
+- B3, old saves: at load every boat not lying at a place is put on the line, and the direction rule applied (one
+  going out in the stretch without the holder, or above the lowest boat coming in, is settled away).
+  `AnOldSaveWithBoatsBothWaysNeverMeets` (a hand-made old state).
+- B4, the drawbridge bought with a hull in its passage: `was` read first; a boat stops while anyone is on the span
+  (`OnDraw > 0`); the leaf stands up without a jump. `TheDrawbridgeBoughtOverAHullIsBuiltRaised`.
+- B5, the mouth: `SpawnClear` counts lying boats too; post 0 leaves a barge's length to the map's edge.
+- B6, `TownHarbourTests.NoVillagerWalksOrStandsOnThePool`: seeds 1 to 10 with a pool (7 maps), payback bot, twenty
+  minutes of the second age: 2 520 959 villager cells looked at, none on the pool.
+
+### C. The tests
+- C7, written down as removed (the drawn boat is the simulation's, there is no drawn course and no lag):
+  `BoatsTest`: "never ahead of the simulation along its course", "behind by at most a boat's length sailing, six cells
+  in the turn, a length and six from a post" (the `_far` faults by `Lag`, `_worstSail/_worstTurnLag/_worstPost`).
+  `RiverTest`: "never ahead of the simulation" and "along its course within the sheet's distance".
+  Restored as equalities: `RiverTest` "drawn exactly while on the river" (old: "drawn when on the river" and "drawn only
+  while on the river or sailing out to its course's end"; new: `Drawn(i) == on`; why: nothing sails out to a course's
+  end any more). The leaf: old "never lower than its angle" plus a count of frames above it that nothing asserted; new
+  in both tests: never lower, and never higher than its angle by more than one tick's lowering (a leaf stuck up fails).
+  The post-0 sign/name check is the look builder's.
+- C8: the traffic test's meeting check reads the boats' states (`LyingAtAPlace`), not their speeds.
+- C9: `TownTradesOffTests`: two towns of one seed, trades off, one with every villager's trade put back to None before
+  each tick: equal every tick (coin, renown, level, purchases, every villager's job, phase and place, every boat's
+  phase and place) through the ring and eight minutes of the second age; the other never gives anyone a trade.
+- C10: `WhatTheProofDoesNotModelHoldsToo` (seeds 1 to 200): two boats lying at two places, every pair of kinds; a boat
+  waiting at the stretch's end beside one moving sideways at post 0; the line's hull every hundredth of a row in the
+  water. `TownBoatProofReport` now asserts (every place keeps the margin for the pairs its level lets meet; the line in
+  the water). `NeverThreeBoatsInARowForOneGood`: 10 ages in the fast set, 100 in the Gate.
+- C11: `game-boats` also runs seed 3 (a pool) and seed 19 (the stack) at 60 fps (`--seed=`); the three scenes the watch
+  must meet (a hold below the leaf, a wait while one lies moored, two barges) are seed 1's.
+- C12: in A.
+
+### D. Dead code
+- Removed, the drawn course of night 6: `BoatPath.cs`, most of `BoatCourse.cs` (lanes, pinch, the S, `Gate`, the
+  prototype's shape; what stays: the banks, berths, posts, `Wrap`, `Smoothstep`), `BoatFollower`'s course
+  (`Begin/Enter/Step/Resync/HardCap/Yielding/Lag/OutAt...`; it keeps the pose and phase the simulation gives),
+  `RiverBoats.Behind`, `Town.PlacePost(int)`, `TownRulesRiver.BoatSpacing`. `sim.tests/BoatCourseTests.cs` (2 tests,
+  "the port gives the prototype's path", "the game's course keeps the sheet's bounds") removed with it: tests of
+  removed code.
+- `StackAllows` is a pure test now; the stack's retargeting is `StackRetarget`, done before it (same play, tick for
+  tick). Reasons given at `BoatLength`, `BoatHalfBeam`, `BoatAccel`, `BoatBrake`, `BoatSideways`; `TollStep`'s comment
+  has the final 5.3 %. `AGENTS.md`: `game-boats` and the boats' rule.

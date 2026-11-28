@@ -40,11 +40,18 @@ public class TownBoatGoodsTests
         return best;
     }
 
+    /// <summary>Ten whole second ages in the fast set; the hundred are the Gate's.</summary>
     [Fact]
-    public void NeverThreeBoatsInARowForOneGood()
+    public void NeverThreeBoatsInARowForOneGood() => NoLongRuns(10);
+
+    [Fact]
+    [Trait("Category", "Gate")]
+    public void NeverThreeBoatsInARowForOneGoodInAHundredAges() => NoLongRuns(100);
+
+    private void NoLongRuns(int ages)
     {
         int boats = 0, worst = 0;
-        for (int seed = 1; seed <= 100; seed++)
+        for (int seed = 1; seed <= ages; seed++)
         {
             var g = Goods(new T(seed), BotKind.Payback, seed);
             boats += g.Count;
@@ -52,7 +59,8 @@ public class TownBoatGoodsTests
             worst = Math.Max(worst, run);
             Assert.True(run <= TownRulesRiver.SameGoodRun, $"seed {seed}: {run} boats in a row for one good ({string.Join(",", g)})");
         }
-        _out.WriteLine($"100 whole second ages (payback bot), {boats} boats, longest run of one good {worst}");
+        Assert.True(boats >= ages * 5, $"{ages} ages brought only {boats} boats");
+        _out.WriteLine($"{ages} whole second ages (payback bot), {boats} boats, longest run of one good {worst}");
     }
 
     [Fact]

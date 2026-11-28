@@ -19,6 +19,9 @@ namespace TideToll.Sim.Town;
 public static class TownRiverHarbour
 {
     public const int PoolMax = 2;
+    /// <summary>A pool (or a post's row) is taken only with this much room over the margin: the line's last pass
+    /// (Town.KeepLineInWater) may move it a few thousandths toward the boats lying there.</summary>
+    public const double Slack = 0.01;
     /// <summary>A road, lane or point takes every cell within this of its curve (the cells it passes through and the edge
     /// of its worn band).</summary>
     public const double PathR = 0.75;
@@ -75,7 +78,12 @@ public static class TownRiverHarbour
         // for its turn would lie on
         rp.StretchEnd = PostClear(rp.WaitY[0] + barge + 0.5);
         Town.BuildLine(rp, LieBottom(rp), true);
+        Town.KeepLineInWater(rp);
         rp.Stack = !quayOk && Town.PlaceRoom(rp, 1, out _) < Town.Margin - 1e-9;
+        // The plan's level: whole (the rule as it is), stack (the berths as a stack), or solo (one boat on the map at a
+        // time: only a lone hull against the banks and the quay must hold) where the proof fails beyond what the stack
+        // covers. From the seed alone, so a town saved before gets the same.
+        rp.Level = Town.Proof(rp, out _) >= Town.Margin - 1e-9 ? (rp.Stack ? RiverLevel.Stack : RiverLevel.Whole) : RiverLevel.Solo;
     }
 
     /// <summary>The line hugs the far bank down to a barge and a half below post 0's barge.</summary>
@@ -103,7 +111,7 @@ public static class TownRiverHarbour
             Town.BuildLine(rp, LieBottom(rp), true, a - 6, b + 6);
             double room = double.MaxValue;
             foreach (int p in places) room = Math.Min(room, Town.PlaceRoom(rp, p, out _));
-            if (room >= Town.Margin - 1e-9) { cells = t.Cells; return true; }
+            if (room >= Town.Margin + Slack) { cells = t.Cells; return true; }
             if (room > bestRoom) { bestRoom = room; bestT = t; }
         }
         Shape(rp, river, taken, a, b, bestT.K, bestT.W, true);

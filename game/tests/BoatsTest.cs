@@ -13,9 +13,8 @@ namespace TideToll.Game.Tests;
 /// <list type="bullet">
 /// <item>no drawn boat moves or turns more than the course allows between two frames (3.6 cells and 100 degrees a
 /// game second: the prototype's third of a cell and ten degrees a tick);</item>
-/// <item>never ahead of the simulation along its course; behind by at most a boat's length while sailing, by at most
-/// five cells in the turn after leaving, and by a boat's length and the post's offset from a mooring post to the
-/// berth; across the river within 1.7 cells of the simulation's place (the posts and the quay lie off the middle);</item>
+/// <item>every drawn boat within 0.01 cells of the simulation's place between its last two ticks; the drawn leaf
+/// never lower than the simulation's angle, nor higher by more than a tick's lowering;</item>
 /// <item>no two hulls overlap; no hull touches a bank or the quay's face, nor the drawbridge's row while it is down;</item>
 /// <item>the crane's lifts (or the loads carried by hand) add up to the loads taken aboard, no lift is empty, and the
 /// treadwheel stands still when nothing is being loaded; line and gangplank never change in one frame;</item>
@@ -25,16 +24,14 @@ namespace TideToll.Game.Tests;
 public partial class BoatsTest : TownTestBase
 {
     protected override string Marker => "BOATS PASS";
-    private int _fps = 60;
-    private long _frames, _samples, _overlaps, _bank, _bridge, _ahead, _far, _wheelMoved;
-    private double _worstStep, _worstTurn, _worstSail, _worstTurnLag, _worstPost, _worstAcross, _worstRate;
+    private int _fps = 60, _seed = 1;
+    private long _frames, _samples, _overlaps, _bank, _bridge, _far, _leafUp, _wheelMoved;
+    private double _worstStep, _worstTurn, _worstAcross, _worstRate;
     private double _clock = double.NaN;
     private Vector2[] _last = Array.Empty<Vector2>();
     private double[] _lastH = Array.Empty<double>();
     private int[] _lastId = Array.Empty<int>();
     private float[] _lastLine = Array.Empty<float>(), _lastPlank = Array.Empty<float>();
-    private bool[] _waited = Array.Empty<bool>();
-    private double[] _sinceOut = Array.Empty<double>();
     private double _worstYield;
     private float _lastWheel;
     private readonly System.Collections.Generic.List<string> _trace = new();
@@ -63,9 +60,13 @@ public partial class BoatsTest : TownTestBase
 
     protected override async Task Run()
     {
-        foreach (var a in OS.GetCmdlineUserArgs()) if (a.StartsWith("--fps=")) _fps = int.Parse(a.Substring(6));
-        var town = new Town(1);
-        var bot = new TownBot(BotKind.Payback, 1);
+        foreach (var a in OS.GetCmdlineUserArgs())
+        {
+            if (a.StartsWith("--fps=")) _fps = int.Parse(a.Substring(6));
+            if (a.StartsWith("--seed=")) _seed = int.Parse(a.Substring(7));
+        }
+        var town = new Town(_seed);
+        var bot = new TownBot(BotKind.Payback, _seed);
         var ev = new System.Collections.Generic.List<TownEvent>();
         int ticks = 0;
         while (!town.CanRingNextAge && ticks < 20 * 60 * 60 * 10) { town.Step(); bot.Act(town); ticks++; if (ticks % 600 == 0) town.DrainEvents(ev); }
@@ -159,9 +160,11 @@ public partial class BoatsTest : TownTestBase
         // Round 6 (was "a boat held below the drawbridge with another behind it": a scene of the old design, where the
         // drawing queued boats at the leaf; under the simulation's rule only one boat can be at the bridge and the other
         // waits at its post or the gate, which sim.tests' TownBoatTrafficTests proves at every tick): a boat held below the leaf.
-        Soft(_holds > 0, $"the watch met a boat held below the drawbridge's leaf ({_holds} frames; with another standing below {_heldBehind}; bridge built {T.CrossingExists(RiverLinkKind.Drawbridge)})");
-        Soft(_waitWhileMoored > 0, $"the watch met a boat waiting for a berth while another lay moored ({_waitWhileMoored} frames)");
-        Soft(_twoBarges > 0, $"the watch met two barges on the river at once ({_twoBarges} frames)");
+        // (n6 round 9: the three scenes below are seed 1's; the pool map and the stack map, boats-check.sh, keep every
+        // other check)
+        Soft(_seed != 1 || _holds > 0, $"the watch met a boat held below the drawbridge's leaf ({_holds} frames; with another standing below {_heldBehind}; bridge built {T.CrossingExists(RiverLinkKind.Drawbridge)})");
+        Soft(_seed != 1 || _waitWhileMoored > 0, $"the watch met a boat waiting for a berth while another lay moored ({_waitWhileMoored} frames)");
+        Soft(_seed != 1 || _twoBarges > 0, $"the watch met two barges on the river at once ({_twoBarges} frames)");
         Soft(done + pend == seen + pend0, $"the crane's lifts add up to the loads taken aboard ({done} lifted, {pend} waiting, {seen} seen, {pend0} waiting at the start)");
         Soft(land.EmptyLifts == 0, $"no lift is empty ({land.EmptyLifts})");
         Soft(land.Lifts - lifts0 > 0, "the crane lifted");
@@ -169,19 +172,19 @@ public partial class BoatsTest : TownTestBase
         Soft(_overlaps == 0, $"no two hulls overlap ({_overlaps} frames)");
         Soft(_bank == 0, $"no hull touches a bank or the quay ({_bank} frames)");
         Soft(_bridge == 0, $"no hull on the drawbridge while it is down ({_bridge} frames)");
-        Soft(_ahead == 0, $"never ahead of the simulation ({_ahead})");
+        Soft(_leafUp == 0, $"the drawn leaf never stays up above the simulation's ({_leafUp} frames)");
         Soft(_far == 0, $"within the sheet's distances of the simulation ({_far})");
         Soft(_worstRate <= 2.1, $"line and gangplank never change in one frame (fastest {_worstRate:0.00} a second)");
         Soft(boatBytes <= 16, $"the boats allocate nothing per frame ({boatBytes} B)");
         Soft(perFrame < Perf.AllocGate1x, $"a frame allocates under game-perf's 1x gate ({perFrame} B, gate {Perf.AllocGate1x})");
         Soft(_samples > 1000, $"enough boats sampled ({_samples})");
         LookReport();   // (BoatsTest.Look.cs)
-        System.IO.File.WriteAllLines(ProjectSettings.GlobalizePath("res://../build/check-logs/boats-trace-" + _fps + ".txt"), _trace);
+        System.IO.File.WriteAllLines(ProjectSettings.GlobalizePath("res://../build/check-logs/boats-trace-" + (_seed == 1 ? "" : "s" + _seed + "-") + _fps + ".txt"), _trace);
         Notes.Add("first faults: " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
         Notes.Add($"holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
-        GD.Print($"BOATS SUMMARY sail={_worstSail:0.00} turnlag={_worstTurnLag:0.00} post={_worstPost:0.00}; holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
+        GD.Print($"BOATS SUMMARY across={_worstAcross:0.000}; holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges}");
         Check(_soft.Count == 0, string.Join("; ", _soft) + " -- " + string.Join(" | ", _firsts) + " counts: " + string.Join(", ", System.Linq.Enumerable.Select(_kinds, kv => kv.Key + "=" + kv.Value)));
-        Notes.Add($"fps={_fps} frames={_frames} samples={_samples} step={_worstStep:0.000}/tick turn={_worstTurn * 180 / Math.PI:0.0}deg/tick sail={_worstSail:0.00} turnlag={_worstTurnLag:0.00} post={_worstPost:0.00} across={_worstAcross:0.00} " +
+        Notes.Add($"seed={_seed} fps={_fps} frames={_frames} samples={_samples} step={_worstStep:0.000}/tick turn={_worstTurn * 180 / Math.PI:0.0}deg/tick across={_worstAcross:0.00} " +
                   $"holds={_holds} held={_heldBehind} waitmoored={_waitWhileMoored} twobarges={_twoBarges} unseen={land.UnitsUnseen - unseen0} lifts={land.Lifts - lifts0} loads={seen} bytes={perFrame} boatbytes={boatBytes}");
     }
 
@@ -206,7 +209,7 @@ public partial class BoatsTest : TownTestBase
         var t = T; var b = Main.Boats; var c = b.Course;
         if (c == null) return;
         int n = t.BoatCount;
-        if (_last.Length != n) { _last = new Vector2[n]; _lastH = new double[n]; _lastId = new int[n]; _lastLine = new float[n]; _lastPlank = new float[n]; _waited = new bool[n]; _sinceOut = new double[n]; for (int i = 0; i < n; i++) _lastId[i] = -2; }
+        if (_last.Length != n) { _last = new Vector2[n]; _lastH = new double[n]; _lastId = new int[n]; _lastLine = new float[n]; _lastPlank = new float[n]; for (int i = 0; i < n; i++) _lastId[i] = -2; }
         double now = t.Time - TownRules.Dt * (1 - Main.Driver.Alpha);
         double dt = double.IsNaN(_clock) ? 0 : now - _clock;
         _clock = now;
@@ -237,6 +240,10 @@ public partial class BoatsTest : TownTestBase
         // (round 4: no exemption for a boat under the leaf: villagers have the bridge whenever the simulation lets them on)
         if (b.WalkerOnBridge(t) && Main.River.LiftShown > t.DrawbridgeAngle + 0.05)
             Fault(ref _walkerOnLeaf, "walker", $"villager on a leaf drawn {Main.River.LiftShown:0.00} (sim {t.DrawbridgeAngle:0.00})");
+        // n6 round 9 (the code review): the drawn leaf is the simulation's between its last two ticks: never more than a
+        // tick's lowering above the angle (a leaf stuck up fails).
+        if (t.CrossingExists(RiverLinkKind.Drawbridge) && Main.River.LiftShown > t.DrawbridgeAngle + 1.2 * TownRules.Dt / t.LiftSeconds + 1e-3)
+            Fault(ref _leafUp, "leafup", $"the leaf drawn {Main.River.LiftShown:0.000} above the simulation's {t.DrawbridgeAngle:0.000}");
         if (barges >= 2) _twoBarges++;
         if (waiting > 0 && moored > 0) _waitWhileMoored++;
         if (held) _heldBehind++;   // (also counted from the simulation's own holds)
@@ -251,39 +258,23 @@ public partial class BoatsTest : TownTestBase
             if (f == null || !b.Drawn(i)) { _lastId[i] = -2; continue; }
             var at = b.Shown(i);
             bool same = _lastId[i] == f.Id;
-            if (!same) _waited[i] = false;
-            if (v.Phase == BoatPhase.Waiting && v.Id == f.Id) _waited[i] = true;
             if (same && dt > 0 && dt < 1.0)
             {
-                double step = at.DistanceTo(_last[i]), turn = Math.Abs(BoatPath.Wrap(b.ShownHeading(i) - _lastH[i]));
+                double step = at.DistanceTo(_last[i]), turn = Math.Abs(CourseRiver.Wrap(b.ShownHeading(i) - _lastH[i]));
                 _worstStep = Math.Max(_worstStep, step / dt * TownRules.Dt);
                 _worstTurn = Math.Max(_worstTurn, turn / dt * TownRules.Dt);
-                if (step > (3.6 + BoatFollower.CatchUp) * dt + 0.02) Fault(ref _far, "far", $"boat {i} stepped {step:0.000} cells in {dt:0.000} s");
+                if (step > (TownRulesRiver.OpenRiverSpeed + 0.25) * dt + 0.02) Fault(ref _far, "far", $"boat {i} stepped {step:0.000} cells in {dt:0.000} s");
                 if (turn > 100 * Math.PI / 180 * dt + 0.002) Fault(ref _far, "far", $"boat {i} turned {turn:0.000} rad in {dt:0.000} s");
                 _worstRate = Math.Max(_worstRate, Math.Max(Math.Abs(b.LineOut(i) - _lastLine[i]), Math.Abs(b.PlankDown(i) - _lastPlank[i])) / dt);
             }
             _last[i] = at; _lastH[i] = b.ShownHeading(i); _lastId[i] = f.Id; _lastLine[i] = b.LineOut(i); _lastPlank[i] = b.PlankDown(i);
             _samples++;
-            if (f.Lag < -1e-6) _ahead++;
             bool live = v.Id == f.Id && v.Phase != BoatPhase.Gone;
             if (live)
             {
-                double len = f.Length;
-                if (f.OutAt >= 0) _worstTurnLag = Math.Max(_worstTurnLag, f.Lag);
-                else if (_waited[i] && v.Phase == BoatPhase.Arriving) _worstPost = Math.Max(_worstPost, f.Lag);
-                else if (v.Phase == BoatPhase.Arriving) _worstSail = Math.Max(_worstSail, f.Lag);
-                // Round 5: the simulation is the only place where a boat waits (TownRiverBoats.cs); the drawn boat follows its
-                // own, so the sheet's bounds hold at every frame with no exemption.
-                const double more = 0;
-                // The turn after leaving: up to six cells behind, caught up within six seconds of the turn's end
-                // (then a boat's length, as sailing).
-                if (f.OutAt >= 0 && f.OutProgress >= 1) _sinceOut[i] += dt; else _sinceOut[i] = 0;
-                bool turning = f.OutAt >= 0 && _sinceOut[i] < 6.0;
-                if (turning && f.Lag > 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind in the turn");
-                // (a barge drops down astern, slower through the bends: a cell more)
-                if (f.OutAt >= 0 && !turning && f.Lag > len + (f.Astern ? 1.6 : 0.6) + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing out v {f.Speed:0.00} y {f.Y:0.00} yield {f.Yielding} astern {f.Astern}");
-                if (f.OutAt < 0 && !_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 0.7 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing in (y {f.Y:0.00} v {f.Speed:0.00}, sim y {v.Y:0.00} v {v.Speed:0.00})");
-                if (_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind from its post");
+                // n6 round 9 (the code review): the checks along the drawn course (never ahead of the simulation; behind by
+                // at most a boat's length sailing, six cells in the turn, a length and six from a post) are gone with the
+                // drawn course: the drawn boat is the simulation's and has no lag (docs/plans/n6/boats-progress.md).
                 // n6 round 9 (was "across within 1.7 cells of the river's middle line": the drawn boat sailed a course of
                 // its own): the drawn boat is the simulation's: within 0.01 cells of its place between its last two ticks.
                 double sx = v.PrevX + (v.X - v.PrevX) * a, sy = v.PrevY + (v.Y - v.PrevY) * a;
@@ -299,7 +290,7 @@ public partial class BoatsTest : TownTestBase
                 double w = c.WestAt(y), e = c.EastAt(y);
                 double qc = (c.BerthY[0] + c.BerthY[1]) / 2;     // the quay: 18 m (9 cells) about its middle
                 bool quay = y > qc - 4.5 && y < qc + 4.5;
-                if (p.X < w + (quay ? c.Shape.QuayFace : 0) - 0.02 || p.X > e + 0.02) { Fault(ref _bank, "bank", $"boat {i} corner ({p.X:0.00},{y:0.00}) water {w:0.00}..{e:0.00}{(quay ? " quay" : "")} {v.Phase} heading {f.Heading:0.00} at ({f.X:0.00},{f.Y:0.00}) len {f.Length} out {f.OutProgress:0.00} lag {f.Lag:0.00}"); break; }
+                if (p.X < w + (quay ? c.Shape.QuayFace : 0) - 0.02 || p.X > e + 0.02) { Fault(ref _bank, "bank", $"boat {i} corner ({p.X:0.00},{y:0.00}) water {w:0.00}..{e:0.00}{(quay ? " quay" : "")} {v.Phase} heading {f.Heading:0.00} at ({f.X:0.00},{f.Y:0.00}) len {f.Length}"); break; }
             }
             Hull(f, at, _ha, b.IsBarge(i) ? b.SweepsOut(i) : 0, 0.1f, b.ShownHeading(i));
             // (the leaf as drawn: it is never lower than the simulation's and stays up while a drawn boat is at it)
@@ -308,14 +299,14 @@ public partial class BoatsTest : TownTestBase
                 int dr = t.RiverPlan!.DrawRow;
                 double lo = 1e9, hi = -1e9;
                 foreach (var p in _ha) { lo = Math.Min(lo, p.Y); hi = Math.Max(hi, p.Y); }
-                if (hi > dr + 0.02 && lo < dr + 1 - 0.02) Fault(ref _bridge, "leaf", $"boat {i} under the leaf drawn {Main.River.LiftShown:0.00} (sim {t.DrawbridgeAngle:0.00}) y {f.Y:0.00} out {f.OutAt >= 0} v {f.Speed:0.00}");
+                if (hi > dr + 0.02 && lo < dr + 1 - 0.02) Fault(ref _bridge, "leaf", $"boat {i} under the leaf drawn {Main.River.LiftShown:0.00} (sim {t.DrawbridgeAngle:0.00}) y {f.Y:0.00} v {f.Speed:0.00}");
             }
             for (int j = i + 1; j < n; j++)
             {
                 var g = b.Follower(j);
                 if (g == null || !b.Drawn(j)) continue;
                 Hull(g, b.Shown(j), _hb, b.IsBarge(j) ? b.SweepsOut(j) : 0, 0.1f, b.ShownHeading(j));
-                if (Overlap(_ha, _hb)) { Fault(ref _overlaps, "overlap", $"boats {i} ({v.Phase} out {f.OutAt} {f.OutProgress:0.00} v {f.Speed:0.00} yield {f.Yielding} len {f.Length}) and {j} ({t.Boat(j).Phase} out {g.OutAt} {g.OutProgress:0.00} v {g.Speed:0.00} yield {g.Yielding} len {g.Length} head {g.Heading:0.00}) at {at} and {b.Shown(j)}"); }
+                if (Overlap(_ha, _hb)) { Fault(ref _overlaps, "overlap", $"boats {i} ({v.Phase} v {f.Speed:0.00} len {f.Length}) and {j} ({t.Boat(j).Phase} v {g.Speed:0.00} len {g.Length} head {g.Heading:0.00}) at {at} and {b.Shown(j)}"); }
             }
         }
     }

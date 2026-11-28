@@ -188,6 +188,8 @@ public sealed partial class Town
             {
                 bool used = false;
                 foreach (var o in r.Boats) if (o.Phase is BoatPhase.Arriving or BoatPhase.Waiting && o.WaitSlot == k) used = true;
+                // (n6 round 9: and a boat still lying there, given a berth but not yet moved on: the place is not free)
+                if (!used && WaitPlaceLying(k)) used = true;
                 if (!used) wait = k;
             }
             if (wait < 0) return false;
@@ -331,9 +333,10 @@ public sealed partial class Town
         var r = R!;
         if (!CrossingExists(RiverLinkKind.Drawbridge)) return;
         bool want = BoatNearDraw();
-        // n6 round 5: a drawbridge opened (bought) with a hull already in its passage is built standing up
-        if (want && r.Lift < 1 && r.OnDraw == 0 && HullInPassage()) r.Lift = 1;
-        double was = r.Lift;
+        double was = r.Lift;      // (n6 round 9: read before the build-standing-up below, so its raising is counted and told)
+        // n6 round 5: a drawbridge opened (bought) with a hull already in its passage is built standing up (whoever stands
+        // on its approach: nobody can be on a span that was not there)
+        if (want && r.Lift < 1 && HullInPassage()) r.Lift = 1;
         if (want && r.OnDraw == 0) r.Lift = Math.Min(1, r.Lift + TownRules.Dt / LiftSeconds);
         else if (!want) r.Lift = Math.Max(0, r.Lift - TownRules.Dt / LiftSeconds);
         if (was == 0 && r.Lift > 0) { r.Lifts++; Emit(new TownEvent { Kind = TownEventKind.DrawbridgeRaised, X = RiverPlan!.CourseX[RiverPlan.DrawRow], Y = RiverPlan.DrawRow + 0.5 }); }

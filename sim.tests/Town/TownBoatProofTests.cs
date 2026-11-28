@@ -84,4 +84,105 @@ public class TownBoatProofTests
         }
         Assert.True(bad.Count == 0, string.Join("\n", bad.Take(20)) + $" ({bad.Count})");
     }
+    /// <summary>n6 round 9: every plan carries a level (Whole, Stack, Solo; TownRiverHarbour.Lay) whose own proof passes,
+    /// and post 0 leaves a barge's length of river below it to the map's edge (a boat coming in never lies on one
+    /// lying there). Seeds 1 to 200; Gate: 1 to 5000.</summary>
+    [Fact]
+    public void EveryPlanHasALevelWhoseProofPasses() => Levels(1, 200);
+
+    [Fact]
+    [Trait("Category", "Gate")]
+    public void EveryPlanHasALevelWhoseProofPassesOnFiveThousandMaps() => Levels(1, 5000);
+
+    private void Levels(int a, int b)
+    {
+        var count = new int[3]; var bad = new List<string>();
+        for (int seed = a; seed <= b; seed++)
+        {
+            var rp = PlanOf(seed);
+            count[(int)rp.Level]++;
+            double room = T.ProofOfLevel(rp, out string where);
+            if (room < T.Margin - 1e-9) bad.Add($"seed {seed} ({rp.Level}): {room:0.000} {where}");
+            int n = rp.West.Length;
+            if (rp.WaitY[0] + 2 * TownRulesRiver.BoatLength[1] > n) bad.Add($"seed {seed}: post 0 at {rp.WaitY[0]:0.0} leaves less than a barge's length to the edge");
+        }
+        _out.WriteLine($"seeds {a} to {b}: whole {count[0]}, stack {count[1]}, solo {count[2]}");
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Take(20)) + $" ({bad.Count})");
+    }
+
+    /// <summary>A new town's seed (TownRiverPlanner.DrawWholeSeed, as Main.NewTown draws it) is always a Whole map: three
+    /// hundred draws from a fixed random source.</summary>
+    [Fact]
+    public void ANewTownIsAlwaysWhole()
+    {
+        var rng = new Random(20261128);
+        int redrawn = 0, last = 0;
+        for (int k = 0; k < 300; k++)
+        {
+            int tries = 0;
+            int seed = TownRiverPlanner.DrawWholeSeed(() => { tries++; return rng.Next(1, int.MaxValue); }, last);
+            redrawn += tries - 1;
+            Assert.Equal(RiverLevel.Whole, PlanOf(seed).Level);
+            Assert.NotEqual(last, seed);
+            last = seed;
+        }
+        _out.WriteLine($"300 new towns, {redrawn} seeds drawn again");
+    }
+
+    /// <summary>The river plan (with the harbour's search) is built on every town and every load: its time, bounded.</summary>
+    [Fact]
+    public void ARiverPlanIsBuiltQuickly()
+    {
+        var plans = new List<TownPlan>();
+        for (int seed = 1; seed <= 20; seed++) plans.Add(TownPlanner.Build(seed));
+        TownRiverPlanner.Build(plans[0]);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var tp in plans) TownRiverPlanner.Build(tp);
+        double ms = sw.Elapsed.TotalMilliseconds / plans.Count;
+        _out.WriteLine($"river plan: {ms:0} ms a map (20 maps)");
+        Assert.True(ms < 400, $"a river plan takes {ms:0} ms (bound 400)");
+    }
+    /// <summary>n6 round 9 (the code review): what the proof does not model, checked here on seeds 1 to 200: two boats lying
+    /// at two places never come within the margin (either kind each); a boat waiting on the line with its bow at the
+    /// landing stretch's lower end and a boat moving sideways at post 0 (the holder) keep the margin; and the proof's
+    /// tenth-of-a-row sampling against the line: the line's hull, sampled every hundredth of a row, stays in the water.</summary>
+    [Fact]
+    public void WhatTheProofDoesNotModelHoldsToo()
+    {
+        var bad = new List<string>();
+        for (int seed = 1; seed <= 200; seed++)
+        {
+            var rp = PlanOf(seed);
+            var places = T.Places(rp);
+            for (int i = 0; i < places.Length; i++)
+                for (int j = i + 1; j < places.Length; j++)
+                    for (int a = 0; a < 2; a++) for (int c = 0; c < 2; c++)
+                    {
+                        T.PlacePose(rp, places[i], a, out double x1, out double y1, out double u1, out double v1);
+                        T.PlacePose(rp, places[j], c, out double x2, out double y2, out double u2, out double v2);
+                        double r = T.RigidRoom(x1, y1, u1, v1, TownRulesRiver.BoatLength[a] / 2, TownRulesRiver.BoatHalfBeam[a], x2, y2, u2, v2, TownRulesRiver.BoatLength[c] / 2, TownRulesRiver.BoatHalfBeam[c]);
+                        if (r < T.Margin - 1e-9) bad.Add($"seed {seed}: lying at {T.PlaceName(places[i])} and {T.PlaceName(places[j])}: {r:0.000}");
+                    }
+            for (int a = 0; a < 2; a++) for (int c = 0; c < 2; c++)
+            {
+                double wy = rp.StretchEnd + TownRulesRiver.BoatLength[a] / 2;
+                T.LineDir(rp, a, wy, out double wu, out double wv);
+                double wx = T.LineAt(rp, a, wy);
+                for (double f = 0; f <= 1.0001; f += 0.1)
+                {
+                    T.SidePose(rp, T.PlacePost0, c, f, out double sx, out double sy, out double su, out double sv);
+                    double r = T.RigidRoom(wx, wy, wu, wv, TownRulesRiver.BoatLength[a] / 2, TownRulesRiver.BoatHalfBeam[a], sx, sy, su, sv, TownRulesRiver.BoatLength[c] / 2, TownRulesRiver.BoatHalfBeam[c]);
+                    if (r < T.Margin - 1e-9) { bad.Add($"seed {seed}: waiting at the stretch's end and moving sideways at post 0: {r:0.000}"); break; }
+                }
+            }
+            for (int k = 0; k < 2; k++)
+                for (double y = rp.BerthY[0] - TownRulesRiver.BoatLength[1] / 2 - 3; y < rp.West.Length - 1; y += 0.01)
+                {
+                    T.LineDir(rp, k, y, out double ux, out double uy);
+                    double r = T.BankRoom(rp, T.LineAt(rp, k, y), y, ux, uy, TownRulesRiver.BoatLength[k] / 2, TownRulesRiver.BoatHalfBeam[k]);
+                    if (r < 0) { bad.Add($"seed {seed}: the line's {(k == 0 ? "rowboat" : "barge")} {r:0.000} in a bank at row {y:0.00}"); break; }
+                }
+        }
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Take(20)) + $" ({bad.Count})");
+    }
 }
