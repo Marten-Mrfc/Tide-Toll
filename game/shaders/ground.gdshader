@@ -11,6 +11,7 @@ uniform sampler2D wear_tex : filter_linear, repeat_disable;                 // R
 uniform sampler2D mask_tex : filter_nearest, repeat_disable;                // RG8 128x128: R = ford, G = crop (255 = set)
 uniform sampler2D river_tex : filter_linear, repeat_disable;                // RF 1x128: river centre x per row, metres
 uniform sampler2D pool_tex : filter_linear, repeat_disable;                 // n6 round 9: RF 1x128: the harbour pool's far (east) water edge per row, metres (0: none)
+uniform sampler2D fair_tex : filter_linear, repeat_disable;                 // n6 round 10: RGBAF 1x128: R the harbour (0..1), G and B the barge's and the rowboat's line x per row, metres (RiverWater.cs)
 uniform float pool_k = 0.0;                                                 // n6 round 9: the pool shown, 0..1 (eased in when the second age's plan comes)
 uniform sampler2D ramp_tex : source_color, filter_linear, repeat_disable;   // wear-ramp.png, u = wear
 uniform sampler2D g0 : source_color, filter_linear_mipmap, repeat_enable;   // grass
@@ -280,6 +281,13 @@ void fragment() {
 	// of pool water beside a drained river
 	float d_own = abs(lp.x - cx) - half_w;
 	float dw = mix(d, max(d, d_own), smoothstep(0.0, 0.8, tide_drop)) + tide_drop;
+	// n6 round 10 (the second picture review): boats are on drawn water at every tide. The harbour (the landing stretch,
+	// the drawbridge's passage, post 0, the pool) never dries; on the open river the low-water channel always holds the
+	// fairway, 0.9 cells each side of the boats' line, inside the high-water banks (RiverWater.cs mirrors this).
+	vec4 fair = texture(fair_tex, vec2(0.5, uv.y));
+	dw = mix(dw, d, fair.r * pool_k);
+	float dfair = max(min(abs(lp.x - fair.g), abs(lp.x - fair.b)) - 1.8, d);
+	dw = pool_k > 0.0 ? min(dw, dfair) : dw;
 	float inside = 1.0 - smoothstep(-aa, aa, dw);
 	float tflat = (1.0 - smoothstep(-aa, aa, d)) * (1.0 - inside);   // the tidal flat between edge and bank
 	float ford = mask.r;

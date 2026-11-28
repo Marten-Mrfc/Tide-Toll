@@ -1,0 +1,86 @@
+using System;
+using TideToll.Sim;
+using TideToll.Sim.Town;
+
+namespace TideToll.Game;
+
+/// <summary>
+/// n6 round 10 (the second picture review): where the ground draws water, worked out once per river plan, so the
+/// ground shader (ground.gdshader: river_tex, pool_tex, fair_tex) and the tests read the same edge. Per row:
+/// <list type="bullet">
+/// <item>the river's own band (RiverX, RiverHalfW) and the harbour pool's far edge (<see cref="TownGround.PoolEdges"/>);</item>
+/// <item><b>the harbour</b> (a factor 0..1): from <see cref="HarbourAbove"/> rows above the landing stretch to as many
+/// below its end (the berths, the drawbridge's passage, post 0, the pool) the water never dries: it stays to the
+/// banks' own edge as at high water, eased into the river's low-water drawing over <see cref="HarbourEase"/> rows at
+/// each end; the ford's rows keep their own low-water look (the factor eases to 0 there);</item>
+/// <item><b>the fairway</b>: the mover's line of each kind (Town.LineAt); at any tide water is drawn at least
+/// <see cref="FairHalf"/> each side of it, so a boat on its way is always on water.</item>
+/// </list>
+/// The shader draws water where the tide's edge (dw) is below 0; <see cref="WaterDist"/> is that same number.
+/// </summary>
+public sealed class RiverWater
+{
+    public const float Cell = TownGround.Cell;
+    public const double HarbourAbove = 1.0, HarbourEase = 5.0;
+    /// <summary>The fairway's half width each side of the mover's line (metres): 0.9 cells.</summary>
+    public const float FairHalf = 0.9f * Cell;
+    public readonly int N;
+    public readonly float[] Cx, Pool, Harbour, LineB, LineR;
+    public readonly float HalfW;
+    public int FordRowsInHarbour { get; private set; }
+
+    public RiverWater(Town t, RiverPlan rp)
+    {
+        var map = t.Plan.Map;
+        N = map.Size;
+        Cx = new float[N]; Harbour = new float[N]; LineB = new float[N]; LineR = new float[N];
+        HalfW = (float)(map.RiverHalfW * Cell);
+        Pool = TownGround.PoolEdges(rp, map);
+        double top = t.StretchTop - HarbourAbove, bottom = t.StretchBottom + HarbourAbove;
+        for (int y = 0; y < N; y++)
+        {
+            Cx[y] = map.RiverX[y] * Cell;
+            double r = y + 0.5;
+            double h = Math.Clamp(Math.Min(r - (top - HarbourEase), (bottom + HarbourEase) - r) / HarbourEase, 0, 1);
+            // (the ford keeps its own low-water look: the harbour eases out over three rows to its row)
+            double f = Math.Clamp((Math.Abs(r - (rp.FordRow + 0.5)) - 0.5) / 3.0, 0, 1);
+            if (h > 0 && f < 1) FordRowsInHarbour++;
+            Harbour[y] = (float)(h * f);
+            LineB[y] = (float)(Town.LineAt(rp, 1, r) * Cell);
+            LineR[y] = (float)(Town.LineAt(rp, 0, r) * Cell);
+        }
+    }
+
+    private static float Row(float[] a, float zMetres)
+    {
+        float r = zMetres / Cell - 0.5f;
+        int n = a.Length;
+        int r0 = Math.Clamp((int)MathF.Floor(r), 0, n - 1), r1 = Math.Min(n - 1, r0 + 1);
+        float f = Math.Clamp(r - r0, 0f, 1f);
+        return a[r0] + (a[r1] - a[r0]) * f;
+    }
+
+    /// <summary>The ground shader's water distance at (x, z) metres for this tide drop and the pool's easing in
+    /// (pool_k): below 0 is drawn water. Mirrors ground.gdshader's river block line for line.</summary>
+    public float WaterDist(float x, float z, float tideDrop, float poolK)
+    {
+        float cx = Row(Cx, z), pe = Row(Pool, z);
+        float east = pe > 0f ? Math.Max(cx + HalfW, cx + HalfW + (pe - cx - HalfW) * poolK) : cx + HalfW;
+        float d = Math.Max(cx - HalfW - x, x - east);
+        float dOwn = MathF.Abs(x - cx) - HalfW;
+        float k = SmoothStep(0f, 0.8f, tideDrop);
+        float dw = d + (Math.Max(d, dOwn) - d) * k + tideDrop;
+        float hb = Row(Harbour, z) * poolK;
+        dw = dw + (d - dw) * hb;
+        float lb = Row(LineB, z), lr = Row(LineR, z);
+        float fair = Math.Min(MathF.Abs(x - lb), MathF.Abs(x - lr)) - FairHalf;
+        // (the fairway only within the high-water banks)
+        return Math.Min(dw, poolK > 0f ? Math.Max(fair, d) : dw);
+    }
+
+    private static float SmoothStep(float a, float b, float x)
+    {
+        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+}
