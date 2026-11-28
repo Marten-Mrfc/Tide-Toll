@@ -184,7 +184,7 @@ public sealed partial class Town
         int berth = FreeBerth(), wait = -1;
         if (berth < 0)
         {
-            for (int k = 0; k < 1 && wait < 0; k++)
+            for (int k = 0; k < WaitSlots && wait < 0; k++)
             {
                 bool used = false;
                 foreach (var o in r.Boats) if (o.Phase is BoatPhase.Arriving or BoatPhase.Waiting && o.WaitSlot == k) used = true;

@@ -116,7 +116,7 @@ public partial class BoatsTest : TownTestBase
         begin.Sum = end.Sum = 0; end.Frames = 0;
         long g0 = GC.GetAllocatedBytesForCurrentThread(); long f0 = _frames;
         if (boats.Course is { } cr)
-            GD.Print($"BOATS GEOMETRY river: rows {cr.N}, landing row {cr.LandingRow}, drawbridge row {cr.Shape.DrawRow}, berths {cr.BerthY[0]:0.00}/{cr.BerthY[1]:0.00}, posts {cr.PostY(0, 2.1):0.00}/{cr.PostY(1, 2.1):0.00}/{cr.PostY(2, 2.1):0.00} (barge {cr.PostY(0, 4.25):0.00}/{cr.PostY(1, 4.25):0.00}/{cr.PostY(2, 4.25):0.00}), sim's reach {T.ReachTop:0.00}..{T.ReachGate:0.00}");
+            GD.Print($"BOATS GEOMETRY river: rows {cr.N}, landing row {cr.LandingRow}, drawbridge row {cr.Shape.DrawRow}, berths {cr.BerthY[0]:0.00}/{cr.BerthY[1]:0.00}, posts {cr.PostY(0, 2.1):0.00}/{cr.PostY(1, 2.1):0.00}/{cr.PostY(2, 2.1):0.00} (barge {cr.PostY(0, 4.25):0.00}/{cr.PostY(1, 4.25):0.00}/{cr.PostY(2, 4.25):0.00}), sim's landing stretch {T.StretchTop:0.00}..{T.StretchBottom:0.00}, barge {TownRulesRiver.BoatLength[1]} x {2 * TownRulesRiver.BoatHalfBeam[1]}");
         await Watch(150);
         long perFrame = (GC.GetAllocatedBytesForCurrentThread() - g0) / Math.Max(1, _frames - f0);
         long boatBytes = end.Sum / Math.Max(1, end.Frames);
@@ -124,6 +124,9 @@ public partial class BoatsTest : TownTestBase
         await Watch(600);
         // More of the river, so the watch meets two boats held at the drawbridge at once (the same length at every rate).
         await Watch(900);
+        // n6 round 9: boats now take the river in turn, so two barges are on it together less often; the watch goes on
+        // (the same length at every rate: it depends only on the simulation) until it has met them, at most 2700 s more.
+        for (int k = 0; k < 3 && _twoBarges == 0; k++) await Watch(900);
         Main.Driver.SetSpeed(1);
         // Let the last lift land, then count.
         Main.Driver.SetPaused(true);
@@ -225,7 +228,7 @@ public partial class BoatsTest : TownTestBase
             {
                 var w = t.Boat(j);
                 // (another boat standing below it at the same time: at a post or at the reach's gate)
-                if (j != i && w.Phase is BoatPhase.Arriving or BoatPhase.Waiting && w.Speed == 0 && w.Y > v.Y && w.Y < T.ReachGate + 6) held = true;
+                if (j != i && w.Phase is BoatPhase.Arriving or BoatPhase.Waiting && w.Speed == 0 && w.Y > v.Y && w.Y < T.StretchBottom + 6) held = true;
             }
         }
         // Nobody drawn on a raised leaf: a villager on the bridge while the drawn leaf is up beyond the simulation's.
@@ -279,11 +282,12 @@ public partial class BoatsTest : TownTestBase
                 if (f.OutAt >= 0 && !turning && f.Lag > len + (f.Astern ? 1.6 : 0.6) + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing out v {f.Speed:0.00} y {f.Y:0.00} yield {f.Yielding} astern {f.Astern}");
                 if (f.OutAt < 0 && !_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 0.7 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind sailing in (y {f.Y:0.00} v {f.Speed:0.00}, sim y {v.Y:0.00} v {v.Speed:0.00})");
                 if (_waited[i] && v.Phase == BoatPhase.Arriving && f.Lag > len + 6.0 + more) Fault(ref _far, "far", $"boat {i} {f.Lag:0.00} behind from its post");
-                // Across: from the river's middle line where the boat is drawn (the simulation's place across the river,
-                // its row-by-row staircase smoothed out; along the river the lag bounds above hold).
-                double sx = c.Middle(at.Y);
-                _worstAcross = Math.Max(_worstAcross, Math.Abs(at.X - sx));
-                if (Math.Abs(at.X - sx) > 1.7) Fault(ref _far, "far", $"boat {i} {Math.Abs(at.X - sx):0.00} across from the simulation");
+                // n6 round 9 (was "across within 1.7 cells of the river's middle line": the drawn boat sailed a course of
+                // its own): the drawn boat is the simulation's: within 0.01 cells of its place between its last two ticks.
+                double sx = v.PrevX + (v.X - v.PrevX) * a, sy = v.PrevY + (v.Y - v.PrevY) * a;
+                double off = Math.Sqrt((at.X - sx) * (at.X - sx) + (at.Y - sy) * (at.Y - sy));
+                _worstAcross = Math.Max(_worstAcross, off);
+                if (off > 0.01) Fault(ref _far, "far", $"boat {i} drawn {off:0.000} cells from the simulation's place");
             }
             Hull(f, at, _hc, 0, 0, b.ShownHeading(i));
             foreach (var p in _hc)

@@ -65,7 +65,11 @@ public static class TownRulesRiver
     // ---- Boats ----
     public static int MaxBoats = 3;                // on the river at once (moored, waiting or moving)
     public static double BoatGap = 15;             // seconds between two arrivals
-    public static double BoatSpeed = 3.0;          // cells per second on the river
+    public static double BoatSpeed = 3.0;          // cells per second on the river (in the landing stretch)
+    // n6 round 9: on the open river below the landing stretch a quarter faster (cells per second). Why: one boat moves in
+    // the stretch at a time and nobody meets anybody, so a visit takes the river twice in turn; this gives back part of
+    // the visits an age that boats passing each other had (the lead's order of 28 November: at most a quarter).
+    public static double OpenRiverSpeed = 3.75;
     // n6 round 5, the boats' traffic (TownRiverBoats.cs): hulls (rowboat, barge) in cells, as drawn; way gathered and lost
     // per second (cells/s^2); sideways from the line to a berth or post and back (cells/s); a gap kept at the mouth.
     // (n6 round 9: the barge 3.5 by 1.0 cells, was 4.25 by 1.0 (round 8) and 4.25 by 1.44: shorter helps most on the
@@ -108,7 +112,10 @@ public static class TownRulesRiver
     public static double LiftTime = 4.0;           // seconds to lift or lower the drawbridge before the winch
     public static double WinchStep = 0.12;          // lift time shrinks by this share per winch step
     public static double TollBase = 3000;            // coin per boat that passes the drawbridge
-    public static double TollStep = 0.25;          // more toll per toll step
+    // more toll per toll step (n6 round 9: was 0.25; boats now take the river in turn and come one way at a time, so a few
+    // fewer pass the drawbridge before the seal and the toll steps' payback band ("toll steps back, all runs") fell to
+    // -2.1 %; the smallest change that brings it back moves only the extra toll a step brings)
+    public static double TollStep = 0.26;
 
     // ---- Purchases ----
     public static double FerryPrice = 2000, BerthPrice = 5000;

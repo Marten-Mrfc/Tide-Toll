@@ -124,6 +124,7 @@ public partial class TownGround : MeshInstance3D
         for (int y = 0; y < N; y++) rf[y] = map.RiverX[y] * Cell;
         Material.SetShaderParameter("river_tex", ImageTexture.CreateFromImage(Image.CreateFromData(1, N, false, Image.Format.Rf, river)));
         Material.SetShaderParameter("half_w", (float)(map.RiverHalfW * Cell));
+        _poolPlan = null; _poolK = 0; SetPool(null, map);
         // Round 6 (W2): the first age's map ford (map.Ford) was drawn as a grey shallow band across the river from the
         // start. The ford is drawn only once the second age's ford link is open, on its own row (UpdateFord).
         _mask = new byte[N * N * 2];
@@ -209,6 +210,7 @@ public partial class TownGround : MeshInstance3D
         Material.SetShaderParameter(TimeS, (float)_drv.AnimTime);
         var town = _drv.Town;
         UpdateFord(town);
+        UpdatePool(town, (float)delta);
         bool revealing = false;
         for (int r = 0; r < _reveal.Length; r++)
         {

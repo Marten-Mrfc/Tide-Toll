@@ -289,6 +289,16 @@ public sealed class BoatFollower
     }
 
     /// <summary>Jump to the target at once (the town was run ahead faster than any boat could follow).</summary>
+    /// <summary>n6 round 9: the drawn boat is the simulation's: this follower only carries its pose and phase for the
+    /// boat's life on the water (RiverBoats.Life.cs), the landing and the tests. Lag 0; a boat going out goes astern.</summary>
+    public void Mirror(int id, double beam, double length, BoatPhase phase, int berth, int slot, double x, double y, double heading, double speed)
+    {
+        Id = id; Beam = beam; Length = length; Phase = phase; Berth = berth; Slot = slot;
+        X = x; Y = y; Heading = heading; Speed = speed; Lag = 0; Yielding = false; Done = false;
+        bool outw = phase == BoatPhase.Leaving;
+        OutAt = outw ? 0 : -1; Astern = outw; OutS = 0; ArcEndS = 1e-6; SAlong = outw ? 1 : 0;
+    }
+
     public void Resync(double simY)
     {
         if (P.Count == 0) return;

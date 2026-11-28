@@ -1,0 +1,98 @@
+using System;
+
+namespace TideToll.Sim.Town;
+
+/// <summary>
+/// n6 round 9: a loaded town's boats put where this rule has them, and the stack: on a map whose lower berth the harbour
+/// pool could not make passable (RiverPlan.Stack), the upper berth is taken first (FreeBerth), a boat at the upper berth
+/// goes out only when the lower is empty, and no boat takes the lower berth while the upper one's boat is ready to go:
+/// nobody passes a boat lying at the lower berth.
+/// </summary>
+public sealed partial class Town
+{
+    /// <summary>Set once the boats of a loaded town have been put where this rule has them (not saved).</summary>
+    private bool _boatsSettled;
+
+    /// <summary>On the first tick (a new age, or a town saved under an earlier rule; a state this rule makes is left as it
+    /// is): a boat lying where its place no longer is is put at its place; a boat bound for a waiting place other than post
+    /// 0 takes it if it is free, else goes; a boat going out in the stretch without holding it, or on the river while one
+    /// comes in, goes (it was leaving); a boat coming in off the line is put on it. The drawing places boats afresh on a
+    /// load.</summary>
+    private void SettleBoats()
+    {
+        _boatsSettled = true;
+        var bs = R!.Boats;
+        int h = R.ReachHolder;
+        if (h >= bs.Length || h >= 0 && (bs[h].Phase == BoatPhase.Gone || !WantsStretch(bs[h]))) h = R.ReachHolder = -1;
+        bool inActive = false;
+        for (int i = 0; i < bs.Length; i++) if (bs[i].Phase != BoatPhase.Gone && InComing(bs[i])) inActive = true;
+        bool postUsed = false, quayUsed = false;
+        for (int i = 0; i < bs.Length; i++)
+        {
+            var b = bs[i];
+            if (b.Phase == BoatPhase.Gone || b.Id < 0 || i == h) continue;     // (the holder is where this rule has it)
+            if (b.Berth < 0 && b.WaitSlot >= 0 && b.Phase is BoatPhase.Waiting or BoatPhase.Arriving)
+            {
+                // (slots: post 0, and the second berth's place while it is one; an old save's other slots take what is free)
+                int slot = !postUsed ? 0 : !quayUsed && SecondWaitAtQuay ? 1 : -1;
+                if (b.WaitSlot == 1 && SecondWaitAtQuay && !quayUsed) slot = 1;
+                if (slot < 0) { b.Phase = BoatPhase.Gone; b.Berth = b.WaitSlot = -1; b.Speed = 0; continue; }
+                if (slot == 0) postUsed = true; else quayUsed = true;
+                b.WaitSlot = slot;
+            }
+            if (b.Phase is BoatPhase.Waiting or BoatPhase.Moored)
+            {
+                PlaceXY(b, PlaceOf(b) < 0 ? PlacePost0 : PlaceOf(b), out double sx, out double sy);
+                if (Math.Abs(b.X - sx) > 1e-9 || Math.Abs(b.Y - sy) > 1e-9) { b.X = b.PrevX = sx; b.Y = b.PrevY = sy; b.Speed = 0; }
+            }
+            else if (b.Phase == BoatPhase.Leaving && Math.Abs(b.X - LineX(b, b.Y)) < 1e-6 && (InStretch(b) || inActive))
+                { b.Phase = BoatPhase.Gone; b.Berth = -1; b.Speed = 0; }   // (going out in the stretch without it, or meeting one coming in)
+            else if (b.Phase == BoatPhase.Arriving && !AtPlace(b) && Math.Abs(b.X - LineX(b, b.Y)) > 1e-9)
+            {
+                // (in the stream under an earlier rule, or standing at its post to move on: on the line, or at the post)
+                if (b.Berth >= 0 && b.WaitSlot < 0 && OnPost(b)) continue;
+                b.X = b.PrevX = LineX(b, b.Y); b.Speed = 0;
+            }
+        }
+    }
+
+    /// <summary>Boat b lies at a waiting place (post 0, or the second berth's place while it is one) moving on from it.</summary>
+    private bool OnPost(BoatState b)
+    {
+        PlaceXY(b, PlacePost0, out double x, out double y);
+        if (Math.Abs(b.X - x) < 1e-9 && Math.Abs(b.Y - y) < 1e-9) return true;
+        if (RiverPlan!.Stack || b.Berth == 1) return false;     // (lying at the second berth's place, not bound for it)
+        PlaceXY(b, 1, out x, out y);
+        return Math.Abs(b.X - x) < 1e-9 && Math.Abs(b.Y - y) < 1e-9;
+    }
+
+    /// <summary>The stack's rules for boat i (RiverPlan.Stack): it may go out from the upper berth only when the lower
+    /// is empty, and may take the lower berth only when the upper's boat is not waiting to go out.</summary>
+    private bool StackAllows(int i)
+    {
+        if (!RiverPlan!.Stack) return true;
+        var bs = R!.Boats; var b = bs[i];
+        PlaceXY(b, 0, out _, out double upperY);
+        PlaceXY(b, 1, out _, out double lowerY);
+        bool upperOut = false, lowerUsed = false;
+        for (int j = 0; j < bs.Length; j++)
+        {
+            var o = bs[j];
+            if (j == i || o.Phase == BoatPhase.Gone || o.Id < 0) continue;
+            if (o.Berth == 1 && (o.Phase == BoatPhase.Moored || o.Phase == BoatPhase.Arriving && !OnPost(o))) lowerUsed = true;
+            if (o.Phase == BoatPhase.Leaving && Math.Abs(o.Y - lowerY) < 1e-9 && !OutGoing(j, o)) lowerUsed = true;   // (going out from the lower berth: first)   // (one bound for it still at the post takes the upper berth instead)
+            if (o.Phase == BoatPhase.Leaving && Math.Abs(o.Y - upperY) < 1e-9) upperOut = true;
+        }
+        if (b.Phase == BoatPhase.Leaving && Math.Abs(b.Y - upperY) < 1e-9 && lowerUsed) return false;
+        if (b.Phase == BoatPhase.Arriving && b.Berth == 1 && upperOut)
+        {
+            // (it comes to post 0 instead, if it is free, and on to the upper berth once that boat is out; else it takes
+            // the lower berth after all, and the upper boat waits for it to go)
+            bool postFree = true;
+            for (int j = 0; j < bs.Length; j++) if (j != i && bs[j].Phase != BoatPhase.Gone && bs[j].Id >= 0 && (bs[j].Berth < 0 && bs[j].WaitSlot == 0 || OnPost(bs[j]))) postFree = false;
+            if (postFree && !InStretch(b)) { b.Berth = -1; b.WaitSlot = 0; }
+        }
+        return true;
+    }
+
+}
