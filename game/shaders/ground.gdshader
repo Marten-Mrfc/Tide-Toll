@@ -280,8 +280,8 @@ void fragment() {
 	// simulation's own water edge, so no hull is ever over drawn land (RiverWater.cs mirrors this)
 	vec4 fair = texture(fair_tex, vec2(0.5, uv.y));
 	vec2 bk = texture(bank_tex, vec2(0.5, uv.y)).rg;
-	float dfr = min(abs(lp.x - fair.g), abs(lp.x - fair.b)) - 1.8;
-	float dneed = max(max(bk.r - lp.x, lp.x - bk.g), min(dfr, 1000.0 - 2000.0 * fair.r));
+	float dfr = max(fair.g - lp.x, lp.x - fair.b);   // the range every hull can cover in this row (RiverWater.Needs)
+	float dneed = min(dfr, max(max(bk.r - lp.x, lp.x - bk.g), 1000.0 - 2000.0 * fair.r));
 	d = pool_k > 0.0 ? min(d, dneed) : d;
 	float aa = fwidth(d);
 	// the water's edge with the tide; n6 round 10: as the water falls the pool drains with the river's own edge (its
@@ -293,7 +293,7 @@ void fragment() {
 	// the drawbridge's passage, post 0, the pool) never dries; on the open river the low-water channel always holds the
 	// fairway, 0.9 cells each side of the boats' line, inside the high-water banks (RiverWater.cs mirrors this).
 	dw = mix(dw, d, fair.r * pool_k);
-	float dfair = max(dfr, d);
+	float dfair = dfr;
 	dw = pool_k > 0.0 ? min(dw, dfair) : dw;
 	float inside = 1.0 - smoothstep(-aa, aa, dw);
 	float tflat = (1.0 - smoothstep(-aa, aa, d)) * (1.0 - inside);   // the tidal flat between edge and bank
