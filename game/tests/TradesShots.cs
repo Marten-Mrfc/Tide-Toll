@@ -33,6 +33,8 @@ public partial class TradesShots : TownTestBase
         _tag = $"{win.X}x{win.Y}" + (size != 100 ? $"-{size}" : "");
         if (size != 100) { Settings.GameSettings.Current?.SetInterfaceSize(size); await Frames(10); }
         foreach (var a in OS.GetCmdlineUserArgs())
+            if (a == "--pairs-only") _pairsOnly = true;
+        foreach (var a in OS.GetCmdlineUserArgs())
             if (a.StartsWith("--age2"))
             {
                 // n7 step 3 (TradesShots.Age2.cs): --age2=A,B, the street's two moments in minutes of the second age.

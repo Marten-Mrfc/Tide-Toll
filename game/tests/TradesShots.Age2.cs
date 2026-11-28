@@ -16,6 +16,8 @@ namespace TideToll.Game.Tests;
 /// </summary>
 public partial class TradesShots
 {
+    private bool _pairsOnly;
+
     private async Task Age2(int[] minutes)
     {
         var town = new Town(1);
@@ -51,6 +53,17 @@ public partial class TradesShots
         Park();
         await Frames(20);
         string mix = Mix();
+        if (_pairsOnly)
+        {
+            // The shepherd's hat changed (the game review, item 4): only the carrier-and-shepherd frames again.
+            await PairFrame("a");
+            long tp = T.Tick;
+            Main.Driver.SetPaused(true);
+            Main.Driver.RunBot(bot, t => t.Tick - tp >= (minutes[1] - minutes[0]) * 60L * TownRules.TickHz, 20 * 60 * 60);
+            await PairFrame("b");
+            Notes.Add($"pairs only {mix}");
+            return;
+        }
         Save2("t2-card-whole", Shot());
         // Review item 6: what is drawn at the small orange frame left of the first cottage (x 430, y 418 at 1920 x 1080).
         if (GetViewport().GetVisibleRect().Size.X >= 1900) ProbeAt(new Vector2(430, 418));
