@@ -39,6 +39,7 @@ public partial class Main : Node3D
     public PauseMenu Menu { get; private set; } = null!;
     public BookCover Cover { get; private set; } = null!;
     public Node3D Book { get; private set; } = null!;
+    public PerfReadout Readout { get; private set; } = null!;
     /// <summary>Folder for the settings and the save: user:// in the game; each test sets a folder of its own first.</summary>
     public static string Profile = "user://";
     /// <summary>Tests own the window's size (--resolution, WindowSize): the stored window mode and size are not applied.</summary>
@@ -46,6 +47,8 @@ public partial class Main : Node3D
     /// <summary>A note for the margin from start-up (a damaged save), shown once the interface exists.</summary>
     public string StartNote { get; private set; } = "";
     private Node3D? _trees;
+    /// <summary>The trees' root (tests: the drawing's matrix hides it).</summary>
+    public Node3D? Trees => _trees;
     /// <summary>The camera follows the town's extent (false once the player moves the view, true again on Home or a gift).</summary>
     public bool Following => !Rig.UserMoved;
     /// <summary>The town's extent in map-local metres (x, z), as followed.</summary>
@@ -146,6 +149,7 @@ public partial class Main : Node3D
         Rig.PressBlocked = Hud.OverInterface;
         Saver = new TownSaver(); AddChild(Saver); Saver.Init(this);
         Menu = new PauseMenu(); AddChild(Menu); Menu.Init(this);
+        Readout = new PerfReadout(); AddChild(Readout); Readout.Init(this);   // n10: F3, the performance readout
         Follow(instant: true);
         // Continue the saved town (camera included); a damaged one is set aside and a note says so.
         if (!seedGiven && !Saver.TryContinue(out string note) && note != "") { StartNote = note; Hud.Trouble(note); }

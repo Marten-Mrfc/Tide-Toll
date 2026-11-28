@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One command for everything that can be verified automatically. Exits non-zero if any step fails.
 #   ./check                 sim build + fast tests (Release), Godot C# build, the town's headless smoke, game-town and the whole-age playthrough
-#                           (real input) and perf tests, the menus and the book's motion, screenshots at 1920x1080, ledger
+#                           (real input) and perf tests, the menus and the book's motion, screenshots at 1920x1080, the ink, the readout, ledger
 #   ./check --no-screenshot skip the rendered screenshot (no xvfb, or in a hurry)
 #   ./check --gate          also run the long statistical runs: gate tables, toy comparison, Category=Gate tests (~6 min)
 #   ./check --bench         also run the tick benchmark in Release (fails only above a generous budget)
@@ -179,6 +179,11 @@ if have_godot; then
   # standing spots), nothing in one frame, allocation; at 60, 30 and 120 fps (tools/people-check.sh).
   step game-people env GODOT="$GODOT" tools/people-check.sh
   note "$(grep -o 'PEOPLE RATES PASS' "$LOGS/game-people.log" | head -1) $(grep -o 'picked=[0-9/]* shared=[0-9]* passpairs=[0-9]* sidefails=[0-9]*' "$LOGS/people-60.log" | head -1)"
+  # n7, trades: no Helper in a hat, heads changing over frames, the Trades card and the villager's card in one zone, the
+  # stepper and its hit areas, the hover rings, the tags, the hint writing no file, the Training row; allocation; at 60,
+  # 30 and 120 fps (tools/trades-check.sh).
+  step game-trades env GODOT="$GODOT" tools/trades-check.sh
+  note "$(grep -o 'TRADES RATES PASS' "$LOGS/game-trades.log" | head -1) $(grep -o 'hintframe=[0-9]*B bytes=[0-9]* tags=[0-9]*' "$LOGS/trades-60.log" | head -1)"
   # Saving: the town at level 2+ with a paved road saved and the scene loaded again (same state, camera, runs on), a
   # damaged save and one from another version set aside with a note, the quit paths save, delete gives a new town.
   step game-save tools/godot-test.sh 'SAVE PASS' timeout 600 "$GODOT" --headless --path game --audio-driver Dummy res://tests/save.tscn --quit-after 100000
@@ -213,8 +218,17 @@ if have_godot; then
   else
     skip game-ink "--no-screenshot or no xvfb-run"
   fi
+  if command -v xvfb-run >/dev/null 2>&1; then
+    # n10, the performance readout (F3, docs/plans/n10/perf-progress.md): shows and hides, remembered in settings.cfg,
+    # its numbers present and sane on the Mobile renderer, updated twice a second, its own cost a frame under 0.05 ms
+    # and 300 bytes, holding F3 writes perf-readout.csv, and the box clear of every zone at 1280 x 720 and 1920 x 1080.
+    step game-readout tools/godot-test.sh 'READOUT PASS' timeout 300 xvfb-run -a -s '-screen 0 1920x1080x24' "$GODOT" --path game --rendering-method mobile --rendering-driver vulkan --audio-driver Dummy --resolution 1920x1080 res://tests/readout.tscn --quit-after 100000
+    note "$(grep -o 'READOUT PASS.*' "$LOGS/game-readout.log" | head -1 | sed 's/READOUT PASS //' | cut -c1-90)"
+  else
+    skip game-readout "no xvfb-run"
+  fi
 else
-  for s in game-build game-smoke game-town game-layout game-playthrough game-river game-perf game-book game-settings game-menu game-motion game-work game-boats game-people game-save game-work-places screenshot game-ink; do
+  for s in game-build game-smoke game-town game-layout game-playthrough game-river game-perf game-book game-settings game-menu game-motion game-work game-boats game-people game-trades game-save game-work-places screenshot game-ink game-readout; do
     echo "-- $s: godot not found (run tools/setup-linux.sh or set GODOT=)"
     record "$s" FAIL 0 "godot not found"
   done

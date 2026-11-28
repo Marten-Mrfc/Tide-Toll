@@ -60,8 +60,7 @@ public partial class TownHud
         if (_labelScanT <= 0f || _labelScan > 0) { if (_labelScan > 0) _labelScan--; _labelScanT = TagScanSeconds; ScanTags(); }
         _cardRects.Clear();
         if (_labelCards.Length == 0) _labelCards = new Control?[] { _ledger, _shop, _bell, _banner, _achMark, _agePageMark, PauseMark, _choice, _tide, _slim, _lineCard, _home, _hoverTip, _suggest };
-        foreach (var c in _labelCards)
-            if (c != null && IsInstanceValid(c) && c.IsVisibleInTree() && c.Modulate.A > 0.05f) _cardRects.Add(c.GetGlobalRect().Grow(UiKit.Px(_s, 6)));
+        ReadCardRects();   // also read by the villagers' trade tags (TownHud.PeopleTrade.cs) in the next frame
         // Last look: a page coming in takes the tags out on its own eased curve (they never vanish in one step), and
         // gives them back as it goes.
         float under = 1f - Math.Max(_achFade.Panel != null && _achFade.Panel.Visible ? _achFade.A : 0f, _ageFade.Panel != null && _ageFade.Panel.Visible ? _ageFade.A : 0f);
@@ -102,6 +101,12 @@ public partial class TownHud
             }
     }
 
+    private void ReadCardRects()
+    {
+        foreach (var c in _labelCards)
+            if (c != null && IsInstanceValid(c) && c.IsVisibleInTree() && c.Modulate.A > 0.05f) _cardRects.Add(c.GetGlobalRect().Grow(UiKit.Px(_s, 6)));
+    }
+
     /// <summary>Finds the map's words (they come and go with plots and boats) and reads their text.</summary>
     private void ScanTags()
     {
@@ -110,21 +115,17 @@ public partial class TownHud
         foreach (Node? n in _labelOwners)
         {
             if (n == null || !IsInstanceValid(n)) continue;
-            foreach (var c in n.FindChildren("W*", "Label3D", true, false))
+            // n10 (Q1): the buildings and the river keep lists of their words (in the tree's order); the boats are still
+            // searched (their files belong to other work).
+            if (n == _main.Buildings || n == _main.River)
             {
-                if (c is not Label3D l) continue;
-                string nm = l.Name;
-                if (nm != "What" && nm != "Wants") continue;
-                l.Visible = false;
-                MapTag g;
-                if (used < _tags.Count) g = _tags[used];
-                else { g = new MapTag { Pill = NewTagPill() }; _tags.Add(g); }
-                used++;
-                if (g.Source != l) { g.Source = l; g.A = 0; g.Out = 0; }
-                g.Boat = nm == "Wants";
-                string text = TagText(l.Text);
-                if (text != g.Text) { g.Text = text; g.Pill.Text = text; g.Pill.ResetSize(); }
+                var words = n == _main.Buildings ? _main.Buildings.Words : _main.River.Words;
+                foreach (var l in words)
+                    if (IsInstanceValid(l) && l.IsInsideTree()) AddTag(l, ref used);
+                continue;
             }
+            foreach (var c in n.FindChildren("W*", "Label3D", true, false))
+                if (c is Label3D l) AddTag(l, ref used);
         }
         // Tags without a source any more go quiet (kept in the list for reuse).
         while (_tags.Count > used)
@@ -134,6 +135,21 @@ public partial class TownHud
             _tagPool.Add(g.Pill);
             _tags.RemoveAt(_tags.Count - 1);
         }
+    }
+
+    private void AddTag(Label3D l, ref int used)
+    {
+        string nm = l.Name;
+        if (nm != "What" && nm != "Wants") return;
+        l.Visible = false;
+        MapTag g;
+        if (used < _tags.Count) g = _tags[used];
+        else { g = new MapTag { Pill = NewTagPill() }; _tags.Add(g); }
+        used++;
+        if (g.Source != l) { g.Source = l; g.A = 0; g.Out = 0; }
+        g.Boat = nm == "Wants";
+        string text = TagText(l.Text);
+        if (text != g.Text) { g.Text = text; g.Pill.Text = text; g.Pill.ResetSize(); }
     }
 
     private Label NewTagPill()

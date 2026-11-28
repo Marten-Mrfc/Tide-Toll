@@ -43,7 +43,7 @@ public partial class TownHud
     /// <summary>Sheet v3: the display group of a kind (the simulation's order is not changed, only shown regrouped).</summary>
     public static ShopGroup GroupOf(ShopItemKind k, bool secondAge) => k switch
     {
-        ShopItemKind.Villager or ShopItemKind.Pace or ShopItemKind.Load => ShopGroup.People,
+        ShopItemKind.Villager or ShopItemKind.Pace or ShopItemKind.Load or ShopItemKind.Training => ShopGroup.People,
         ShopItemKind.Pave or ShopItemKind.Extend or ShopItemKind.Building => ShopGroup.Building,
         ShopItemKind.Tools or ShopItemKind.Value => ShopGroup.Work,
         ShopItemKind.BellTrack or ShopItemKind.Regulars => ShopGroup.Town,
@@ -57,7 +57,7 @@ public partial class TownHud
     /// key after (offers share one rank: the stable order keeps them F, G, H).</summary>
     public static int KeyRank(in ShopItem it) => it.Kind switch
     {
-        ShopItemKind.Villager => 10, ShopItemKind.Pace => 20, ShopItemKind.Load => 30, ShopItemKind.Pave => 40,
+        ShopItemKind.Villager => 10, ShopItemKind.Pace => 20, ShopItemKind.Load => 30, ShopItemKind.Training => 35, ShopItemKind.Pave => 40,
         ShopItemKind.Extend => 50, ShopItemKind.Building => 55, ShopItemKind.Tools => 60,
         ShopItemKind.Value => it.Index == (int)Good.Water ? 70 : it.Index == (int)Good.Grain ? 80 : 90,
         ShopItemKind.BellTrack => 100,
@@ -126,6 +126,7 @@ public partial class TownHud
     {
         ShopItemKind.Value or ShopItemKind.RiverValue => "value-" + GoodName((Good)it.Index).ToLowerInvariant(),
         ShopItemKind.BellTrack => "bell",
+        ShopItemKind.Training => "train",   // n7 trades: assets/icons/shop-train.svg
         _ => it.Kind.ToString().ToLowerInvariant(),
     };
 
@@ -219,6 +220,13 @@ public partial class TownHud
     }
 
     private readonly List<ShopItem> _raw = new();
+    private Town? _sTown;
+    private long _sTick = -1, _sBuys = -1;
+    private double _sCoin = double.NaN;
+    private int _sLevel = -1, _sKeys = -1;
+    private bool _sChoice;
+    /// <summary>Frames in which the shop's list was built (n10: not every frame).</summary>
+    public long ShopBuilds { get; private set; }
 
     /// <summary>Round 4: the river's group shows only what can be bought now or soon (coin the one thing missing):
     /// locked and finished river steps are left out, so the bookmarks fit at the end of the second age.</summary>
@@ -227,9 +235,20 @@ public partial class TownHud
     private void ShopFrame(float dt)
     {
         var t = _drv.Town;
-        t.ShopItems(_raw);
-        _secondAge = t.RiverPlan != null;
-        Grouped(_raw, _items);
+        // n10 (research Q8): the town's list is built again only when the town can have changed what it says: a step (the
+        // tick), the coin, a purchase, the level, a choice opening or closing, any event this frame (every action the
+        // player takes raises one), a new town, or the keys; otherwise this frame's list is the last frame's.
+        bool choice = t.ChoiceOpen;
+        if (t != _sTown || t.Tick != _sTick || t.Coin != _sCoin || t.Purchases != _sBuys || t.Level != _sLevel || choice != _sChoice
+            || Settings.GameInput.Version != _sKeys || _drv.Events.Count > 0 || _items.Count == 0)
+        {
+            _sTown = t; _sTick = t.Tick; _sCoin = t.Coin; _sBuys = t.Purchases; _sLevel = t.Level; _sChoice = choice;
+            _sKeys = Settings.GameInput.Version;
+            t.ShopItems(_raw);
+            _secondAge = t.RiverPlan != null;
+            Grouped(_raw, _items);
+            ShopBuilds++;
+        }
         SyncRows(t, PointerOverShop());
         int offer = 0;
         for (int i = 0; i < _rowOrder.Count; i++)
@@ -276,7 +295,7 @@ public partial class TownHud
         // Each part is set only when it changed (the signature changes with every coin while saving up).
         string key = FirstKey(ActionFor(it, ord));
         if (key != r.KeyShown) { r.KeyShown = key; r.Key.Text = key; r.Key.Visible = key.Length > 0 && r.Line2.Visible; r.PlaceKey(); }
-        bool track = it.Kind is ShopItemKind.Villager or ShopItemKind.Pace or ShopItemKind.Load or ShopItemKind.Tools or ShopItemKind.Value or ShopItemKind.BellTrack or ShopItemKind.Regulars;
+        bool track = it.Kind is ShopItemKind.Villager or ShopItemKind.Pace or ShopItemKind.Load or ShopItemKind.Tools or ShopItemKind.Value or ShopItemKind.BellTrack or ShopItemKind.Regulars or ShopItemKind.Training;
         string name = RowLabel(it);
         int step = track && it.Level > 0 ? it.Level : 0;
         if (name != r.NameShown || step != r.StepShown)

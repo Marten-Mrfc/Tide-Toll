@@ -20,12 +20,15 @@ public sealed class GameSettings
     public static readonly string[] Buses = { "Master", "Music", "Ambience", "Effects", "Interface" };
     public static readonly int[] FrameLimits = { 30, 60, 120, 0 };          // 0 = no limit
     public static readonly int[] AutosaveChoices = { 0, 1, 2, 5 };          // minutes; 0 = off
+    /// <summary>n10: the 3D scale's choices in percent (the interface stays at full size).</summary>
+    public static readonly int[] DrawingDetails = { 100, 85, 70, 50 };
     public const int MinInterface = 80, MaxInterface = 150;
 
     // Keys raised by Changed. A volume raises "volume:<Bus>"; a binding raises "keys".
     public const string KVolume = "volume:", KMuteInactive = "mute_inactive", KWindowMode = "window_mode",
         KResolution = "resolution", KVsync = "vsync", KFrameLimit = "frame_limit", KInterface = "interface_size",
-        KCoinNumbers = "coin_numbers", KFollowTown = "follow_town", KAutosave = "autosave_minutes", KKeys = "keys";
+        KCoinNumbers = "coin_numbers", KFollowTown = "follow_town", KAutosave = "autosave_minutes", KKeys = "keys",
+        KDetail = "drawing_detail", KOutline = "outline";
 
     /// <summary>The store the game started with (set by SettingsRuntime); null until then.</summary>
     public static GameSettings? Current { get; set; }
@@ -48,22 +51,54 @@ public sealed class GameSettings
     public bool ShowCoinNumbers { get; private set; }
     public bool FollowTown { get; private set; }
     public int AutosaveMinutes { get; private set; }
+    /// <summary>n10: the 3D view drawn at this percent of the window's pixels (100, 85, 70, 50), scaled up bilinear.</summary>
+    public int DrawingDetail { get; private set; }
+    /// <summary>n10: the light outline (the ink pass at one step at every window size), for slower graphics cards.</summary>
+    public bool OutlineLight { get; private set; }
     /// <summary>Night 3: the first-minute hints already shown, one bit each (message-system section 4).</summary>
     public int HintsSeen { get; private set; }
     public bool HintSeen(int hint) => (HintsSeen & (1 << hint)) != 0;
+    /// <summary>Marks a first-minute hint as seen, in memory only: the file is written with the town's next save
+    /// (<see cref="SaveHintsIfChanged"/>: the autosave, the pause's save, the quit), never in a frame of play of its own
+    /// (writing the file there cost 29,840 bytes and a hitch in the frame the hint appeared; n7 trades fix round).</summary>
     public void SetHintSeen(int hint)
     {
         int v = HintsSeen | (1 << hint);
         if (v == HintsSeen) return;
-        // The file is read first: another store of the same file (the settings pages) may have written it since, and
-        // this one must not put its older values back. No Changed event: nothing on screen shows it.
+        HintsSeen = v;
+        HintsUnsaved = true;
+    }
+    /// <summary>Hints marked seen since the file was last written (tests).</summary>
+    public bool HintsUnsaved { get; private set; }
+    /// <summary>Writes hints marked seen since the last write, and (n10) the readout's F3 choice: one path for every
+    /// setting kept in memory until a save. The file is read first: another store of the same file (the settings pages)
+    /// may have written it since, and this one must not put its older values back.</summary>
+    public void SaveHintsIfChanged()
+    {
+        if (!HintsUnsaved && !ReadoutPending) return;
+        int seen = HintsSeen;
+        bool readout = ShowReadout, readoutPending = ReadoutPending;
         Read();
-        HintsSeen |= v;
+        HintsSeen |= seen;
+        if (readoutPending) ShowReadout = readout;
         Save();
     }
     /// <summary>The first-minute hints show again (the next town that starts).</summary>
     public void ShowHintsAgain() { if (HintsSeen != 0) { HintsSeen = 0; Commit(KHints); } }
     public const string KHints = "hints_seen";
+
+    /// <summary>
+    /// n10: the performance readout (F3) shows; not on the settings pages. Never written in a frame of play: the choice
+    /// is kept here and written by <see cref="SaveHintsIfChanged"/> with the town's next save, like the hints.
+    /// </summary>
+    public bool ShowReadout { get; private set; }
+    public bool ReadoutPending { get; private set; }
+    public void SetShowReadout(bool on)
+    {
+        if (ShowReadout == on) return;
+        ShowReadout = on;
+        ReadoutPending = true;
+    }
 
     public GameSettings(string path = DefaultPath)
     {
@@ -85,6 +120,7 @@ public sealed class GameSettings
         Array.Copy(v, _volume, v.Length);
         MuteWhenInactive = false;
         HintsSeen = 0;
+        ShowReadout = false;
         WindowMode = WindowMode.Windowed;
         Resolution = new Vector2I(1280, 720);
         Vsync = true;
@@ -93,6 +129,8 @@ public sealed class GameSettings
         ShowCoinNumbers = true;
         FollowTown = true;
         AutosaveMinutes = 2;
+        DrawingDetail = 100;
+        OutlineLight = false;
         _keys = GameInput.Defaults();
     }
 
@@ -141,6 +179,12 @@ public sealed class GameSettings
         percent = Math.Clamp((int)Math.Round(percent / 10.0) * 10, MinInterface, MaxInterface);
         if (InterfaceSize != percent) { InterfaceSize = percent; Commit(KInterface); }
     }
+    public void SetDrawingDetail(int percent)
+    {
+        if (Array.IndexOf(DrawingDetails, percent) < 0) percent = 100;
+        if (DrawingDetail != percent) { DrawingDetail = percent; Commit(KDetail); }
+    }
+    public void SetOutlineLight(bool on) { if (OutlineLight != on) { OutlineLight = on; Commit(KOutline); } }
     public void SetShowCoinNumbers(bool on) { if (ShowCoinNumbers != on) { ShowCoinNumbers = on; Commit(KCoinNumbers); } }
     public void SetFollowTown(bool on) { if (FollowTown != on) { FollowTown = on; Commit(KFollowTown); } }
     public void SetAutosaveMinutes(int m)
@@ -176,6 +220,8 @@ public sealed class GameSettings
     // ---- the file ----
     public void Save()
     {
+        HintsUnsaved = false;
+        ReadoutPending = false;
         var sb = new StringBuilder();
         sb.Append("; Tide & Toll settings. Written by the game; a bad line is ignored.\n\n[sound]\n");
         for (int i = 0; i < Buses.Length; i++) sb.Append(Buses[i].ToLowerInvariant()).Append('=').Append(_volume[i]).Append('\n');
@@ -186,9 +232,12 @@ public sealed class GameSettings
         sb.Append("frame_limit=").Append(FrameLimit).Append('\n');
         sb.Append("interface_size=").Append(InterfaceSize).Append('\n');
         sb.Append("coin_numbers=").Append(B(ShowCoinNumbers)).Append('\n');
-        sb.Append("follow_town=").Append(B(FollowTown)).Append("\n\n[saving]\n");
+        sb.Append("follow_town=").Append(B(FollowTown)).Append('\n');
+        sb.Append("drawing_detail=").Append(DrawingDetail).Append('\n');
+        sb.Append("outline=\"").Append(OutlineLight ? "light" : "full").Append("\"\n\n[saving]\n");
         sb.Append("autosave_minutes=").Append(AutosaveMinutes).Append("\n\n[hints]\n");
-        sb.Append("hints_seen=").Append(HintsSeen).Append("\n\n[keys]\n");
+        sb.Append("hints_seen=").Append(HintsSeen).Append("\n\n[debug]\n");
+        sb.Append("readout=").Append(B(ShowReadout)).Append("\n\n[keys]\n");
         foreach (var a in GameInput.Actions)
         {
             var k = _keys[a.Name];
@@ -255,6 +304,8 @@ public sealed class GameSettings
                     case "interface_size" when okInt && n >= MinInterface && n <= MaxInterface && n % 10 == 0: InterfaceSize = n; return true;
                     case "coin_numbers" when okBool: ShowCoinNumbers = b; return true;
                     case "follow_town" when okBool: FollowTown = b; return true;
+                    case "drawing_detail" when okInt && Array.IndexOf(DrawingDetails, n) >= 0: DrawingDetail = n; return true;
+                    case "outline" when val == "full" || val == "light": OutlineLight = val == "light"; return true;
                 }
                 return false;
             case "saving":
@@ -262,6 +313,9 @@ public sealed class GameSettings
                 return false;
             case "hints":
                 if (key == "hints_seen" && okInt && n >= 0 && n < 256) { HintsSeen = n; return true; }
+                return false;
+            case "debug":
+                if (key == "readout" && okBool) { ShowReadout = b; return true; }
                 return false;
             case "keys":
                 if (!_keys.ContainsKey(key)) return false;
