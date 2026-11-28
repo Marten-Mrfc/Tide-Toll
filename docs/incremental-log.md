@@ -31,6 +31,16 @@ The owner played the final build `e02da4e` and wrote: "Now fix the right ui. Thi
 | The navigation buttons show an icon only; the key is in the tooltip | The key cap box inside each button collided with the button's border |
 | The interface font becomes a derived font with a plain zero, made in code from Atkinson Hyperlegible (SIL Open Font License) | The owner's "Needs you" point 4 of the night; a slashed zero reads as a fault in a book of accounts |
 
+## The owner: "please try to finalize this" (28 November, 16:45 UTC)
+
+The owner: "please try to finalize this. Like the boats and trades as this is taking a long time!" This is the section to resume from; the section below has the day's detail.
+
+**The lead's cut (16:46):**
+- **Trades: first build.** Everything merged (`b9300c3`). The five steps that run the shop's switch (`game-motion`, `game-town`, `game-perf`, `game-playthrough`, `game-trades`) are queued on the clean copy `build/ck/trades2` (script in the scratchpad, logs `build/ck/trades2-fix-*.log`); when they pass: a finished (non-Snapshot) commit, GitHub's build, the link to the owner. Said plainly with it: the whole check ran once (23 of 25 under load), the two failed steps passed afterwards, the whole check was not repeated in one go; the layout failure's cause was never shown.
+- **Boats: second build, without the swing-round.** What ships is the look builder's branch `wt/n6-boats-look` (the simulation side up to `7bf182c`: the rule, the pool, the levels, the review's A to D; plus sweeps, wake, the leaf, mooring piles, the pool's bank, cargo). Boats leave stern first in this build. Dropped today: the swing-round (its measuring is on `wt/n6-boats-build` at `50045c0`, unfinished, **not to be merged**), the barge's yard, the crane's boom. The look builder merges main, runs `game-boats` at three rates, `game-ink`, the strips, and reports by 17:20; then the lead looks at the strips, merges, runs the whole check on a clean copy (about 40 minutes), makes the finished commit and waits for GitHub's build.
+- **The boats' motion frame is not an intermittent** (the simulation builder, 16:47): with its four game-test files in the assembly (`BoatsTest.cs`, `BoatStrips.cs`, `RiverTest.cs`, `AssetAudit.InkCheck.cs`) `game-motion` fails 13 runs of 14 at 30 frames a second ("tab-turned-back: frame 5 allocated 276536 bytes", in the engine); without them 0 of 8; main 6 of 6 pass. Not the autosave (no save in the window, the driver paused, the test counts the main thread). Its guess: a table in the engine's C# bridge growing on a first registration at that click. It hunts on, time-boxed to 17:45, the fix as one commit apart from the swing-round for the lead to cherry-pick; if not found, the boats ship with that step failing and said so.
+- Both builders told to keep off the lock except for what is listed.
+
 ## Next request: the boats and the second age's trades (28 November, 09:05 UTC)
 
 The owner: "Fix the boats and the second ages trades."
