@@ -275,7 +275,11 @@ void fragment() {
 	float east = pe > 0.0 ? max(cx + half_w, mix(cx + half_w, pe, pool_k)) : cx + half_w;
 	float d = max((cx - half_w) - lp.x, lp.x - east);
 	float aa = fwidth(d);
-	float dw = d + tide_drop;                        // the water's edge with the tide
+	// the water's edge with the tide; n6 round 10: as the water falls the pool drains with the river's own edge (its
+	// carved water becomes the flat between the low-water edge and the pool's bank), so low water never leaves a sliver
+	// of pool water beside a drained river
+	float d_own = abs(lp.x - cx) - half_w;
+	float dw = mix(d, max(d, d_own), smoothstep(0.0, 0.8, tide_drop)) + tide_drop;
 	float inside = 1.0 - smoothstep(-aa, aa, dw);
 	float tflat = (1.0 - smoothstep(-aa, aa, d)) * (1.0 - inside);   // the tidal flat between edge and bank
 	float ford = mask.r;
