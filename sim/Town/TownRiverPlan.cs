@@ -3,6 +3,9 @@ using System.Collections.Generic;
 
 namespace TideToll.Sim.Town;
 
+/// <summary>n6 round 9: the level a map's boats play at (RiverPlan.Level).</summary>
+public enum RiverLevel : byte { Whole = 0, Stack = 1, Solo = 2 }
+
 public enum RiverPlotKind : byte { Landing = 0, Weaver = 1, Pasture = 2, Cottage = 3 }
 
 /// <summary>Kind of a river link: a lane on one bank, or one of the four crossings.</summary>
@@ -86,12 +89,49 @@ public sealed class RiverPlan
     public double[] CourseX = Array.Empty<double>();
     public double[] BerthX = new double[2], BerthY = new double[2];
     public double[] WaitY = new double[3];
+    /// <summary>n6 round 9: each row's water edges (first and one past the last water cell), the harbour pool included.</summary>
+    public int[] West = Array.Empty<int>(), East = Array.Empty<int>();
+    /// <summary>n6 round 9: the harbour pool's cells (1: water the plan adds beside the quay and post 0; TownRiverHarbour),
+    /// how many it carved at the quay and at the post, and whether the berths work as a stack (the pool could not make the
+    /// lower berth passable).</summary>
+    public byte[] Pool = Array.Empty<byte>();
+    public int PoolQuay, PoolPost;
+    /// <summary>n6 round 9: the landing stretch's lower end (Town.StretchBottom): a boat coming in waits with its bow here.</summary>
+    public double StretchEnd;
+    public bool Stack;
+    /// <summary>n6 round 9: the level the proof gave this map (TownRiverHarbour.Lay): Whole, Stack, or Solo (one boat on
+    /// the map at a time). A new town is only ever given a Whole map (Main's seed is drawn again); Stack and Solo keep
+    /// towns saved before playable.</summary>
+    public RiverLevel Level;
+    /// <summary>n6 round 9: the mover's line per kind (Town.LineAt), and the last row of the stretch where it hugs the far bank.</summary>
+    public double[][] LineX = Array.Empty<double[]>(), LineS = Array.Empty<double[]>(), LineRaw = Array.Empty<double[]>();
+    public double LieBottom;
     public int LinkOf(RiverLinkKind k) { for (int i = 0; i < Links.Length; i++) if (Links[i].Kind == k) return i; return -1; }
     public RiverPlot PlotOf(RiverPlotKind k) { foreach (var p in Plots) if (p.Kind == k) return p; return Plots[0]; }
+    /// <summary>For reports: a river point's name.</summary>
+    public string PointName(int id) => id switch
+    {
+        RiverPoint.Bank => "the bank road", RiverPoint.Landing => "the landing", RiverPoint.Weaver => "the weaver", RiverPoint.Pasture => "the pasture",
+        RiverPoint.FordNear or RiverPoint.FordFar => "the ford", RiverPoint.FerryNear or RiverPoint.FerryFar => "the ferry",
+        RiverPoint.FootNear or RiverPoint.FootFar => "the footbridge", RiverPoint.DrawNear or RiverPoint.DrawFar => "the drawbridge",
+        RiverPoint.FarHub => "the far hub", _ => "a cottage",
+    };
 }
 
 public static class TownRiverPlanner
 {
+    /// <summary>n6 round 9: a new town's seed: drawn from draw (not avoid) until its river plan is Whole, so a new player
+    /// never gets a Stack or Solo landing (those keep towns saved before playable; their pacing was not tuned).</summary>
+    public static int DrawWholeSeed(Func<int> draw, int avoid)
+    {
+        while (true)
+        {
+            int seed = draw();
+            if (seed == avoid) continue;
+            if (Build(TownPlanner.Build(seed)).Level == RiverLevel.Whole) return seed;
+        }
+    }
+
     public static RiverPlan Build(TownPlan tp)
     {
         var map = tp.Map;
@@ -111,9 +151,6 @@ public static class TownRiverPlanner
 
         rp.CourseX = new double[n];
         for (int y = 0; y < n; y++) rp.CourseX[y] = (EdgeW(y) + EdgeE(y)) * 0.5;
-        for (int k = 0; k < 2; k++) { int by = yL - 1 + k * 3; rp.BerthX[k] = EdgeW(by) + 1.0; rp.BerthY[k] = by + 0.5; }
-        for (int k = 0; k < 3; k++) rp.WaitY[k] = yL + 4.5 + k * 2;
-
         // Plots.
         var plots = new List<RiverPlot>();
         RiverPlot P(RiverPlotKind k, int x, int y, int w, int h, int point, int level, bool far)
@@ -223,6 +260,9 @@ public static class TownRiverPlanner
             levels[i] = new RiverLevelDef { Number = num, Gift = TownRulesRiver.LevelGift[i], RenownAbove = TownRulesRiver.LevelCurve(i), Plots = pl.ToArray(), Links = ll.ToArray() };
         }
         rp.Levels = levels;
+        // n6 round 9: the berths, post 0, the harbour pool and the mover's line (after the lanes: the pool never takes a
+        // cell they use).
+        TownRiverHarbour.Lay(rp, tp);
         return rp;
     }
 

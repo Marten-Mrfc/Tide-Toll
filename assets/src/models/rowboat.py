@@ -39,13 +39,19 @@ cap(m, floor, "Trail earth")                                  # floor boards
 for z, w in ((0.9, 1.75), (-1.2, 1.8)):                       # thwarts (seats)
     m.add_box((0, 0.62, z), (w + 0.1, 0.16, 0.46), "Packed earth", bottom="Packed earth")
 import math
+# Night 6: the oars are parts of their own ("oar-l", "oar-r"), pivoted at the rowlocks, so the game sweeps them (and
+# ships them along the gunwale while moored). Drawn out at 40 degrees, blades in the water, as before.
+oars = []
 for sx in (-1, 1):                                            # oars out through rowlocks at 40 degrees, blades in the water
     lock = (sx * 1.15, GUN + 0.06, -0.3)
     a = math.radians(40)
     tip = (sx * (1.15 + 2.0 * math.cos(a)), 0.05, -0.3 - 2.0 * math.sin(a))
-    beam(m, (sx * 0.35, GUN + 0.12, 0.1), tip, 0.13, 0.13, "Packed earth")
-    beam(m, (tip[0] - sx * 0.3 * math.cos(a), 0.08, tip[2] + 0.3 * math.sin(a)), (tip[0] + sx * 0.35 * math.cos(a), 0.0, tip[2] - 0.35 * math.sin(a)),
+    rel = lambda p: (p[0] - lock[0], p[1] - lock[1], p[2] - lock[2])
+    o = glb.Mesh()
+    beam(o, rel((sx * 0.35, GUN + 0.12, 0.1)), rel(tip), 0.13, 0.13, "Packed earth")
+    beam(o, rel((tip[0] - sx * 0.3 * math.cos(a), 0.08, tip[2] + 0.3 * math.sin(a))), rel((tip[0] + sx * 0.35 * math.cos(a), 0.0, tip[2] - 0.35 * math.sin(a))),
          0.36, 0.08, "Packed earth")
+    oars.append(("oar-l" if sx < 0 else "oar-r", o, None, lock))
     m.add_box(lock, (0.16, 0.18, 0.16), "Mud", bottom=False)
 m.add_box((0, GUN - 0.05, 3.3), (0.24, 0.55, 0.28), "Brick", bottom=False)         # raised stem post at the bow
 m.add_box((0, GUN + 0.5, 3.3), (0.28, 0.08, 0.32), "Reed and thatch", bottom=False)
@@ -54,5 +60,5 @@ m.add_box((0, GUN - 0.05, -3.1), (0.18, 0.9, 0.18), "Mud", bottom=False)        
 m.add_box((0, GUN + 0.85, -3.1), (0.3, 0.32, 0.3), "Cast-iron green", bottom="Cast-iron green")
 m.add_box((0, GUN + 0.9, -3.1), (0.32, 0.18, 0.2), "Reed and thatch", bottom=False)
 out = asset_path("models/rowboat.glb")
-print(glb.report(out, glb.write_glb(out, m, max_tris=300)))
-ledger.add("models", out, kind="model", generator=__file__, used_in="River: boats (rowboat; cargo and boatman added by RiverBoats)", verified=True)
+print(glb.report(out, glb.write_glb(out, [("hull", m)] + oars, max_tris=300)))
+ledger.add("models", out, kind="model", generator=__file__, used_in="River: boats (rowboat, nodes hull, oar-l, oar-r: the game sweeps the oars; cargo and boatman added by RiverBoats)", verified=True)

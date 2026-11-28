@@ -10,6 +10,8 @@ render_mode specular_disabled, diffuse_lambert, ambient_light_disabled;
 uniform sampler2D wear_tex : filter_linear, repeat_disable;                 // RG8 128x128: R = wear/100, G = hollow-way flag
 uniform sampler2D mask_tex : filter_nearest, repeat_disable;                // RG8 128x128: R = ford, G = crop (255 = set)
 uniform sampler2D river_tex : filter_linear, repeat_disable;                // RF 1x128: river centre x per row, metres
+uniform sampler2D pool_tex : filter_linear, repeat_disable;                 // n6 round 9: RF 1x128: the harbour pool's far (east) water edge per row, metres (0: none)
+uniform float pool_k = 0.0;                                                 // n6 round 9: the pool shown, 0..1 (eased in when the second age's plan comes)
 uniform sampler2D ramp_tex : source_color, filter_linear, repeat_disable;   // wear-ramp.png, u = wear
 uniform sampler2D g0 : source_color, filter_linear_mipmap, repeat_enable;   // grass
 uniform sampler2D g1 : source_color, filter_linear_mipmap, repeat_enable;   // trampled
@@ -265,9 +267,19 @@ void fragment() {
 
 	// river: signed distance to the bank from the per-row centre line
 	float cx = texture(river_tex, vec2(0.5, uv.y)).r;
-	float d = abs(lp.x - cx) - half_w;               // < 0 in the water
+	// n6 round 9: the harbour pool moves the far (east) bank out where the plan carved it (RiverPlan.Pool).
+	// n6 round 10: the distance to the nearer of the two banks (< 0 in the water), continuous across the middle: the
+	// old split at the centre line (west half from the centre, east half from the pool's edge) jumped there, which drew a
+	// ruled line down the river and wedges and slivers at low water.
+	float pe = texture(pool_tex, vec2(0.5, uv.y)).r;
+	float east = pe > 0.0 ? max(cx + half_w, mix(cx + half_w, pe, pool_k)) : cx + half_w;
+	float d = max((cx - half_w) - lp.x, lp.x - east);
 	float aa = fwidth(d);
-	float dw = d + tide_drop;                        // the water's edge with the tide
+	// the water's edge with the tide; n6 round 10: as the water falls the pool drains with the river's own edge (its
+	// carved water becomes the flat between the low-water edge and the pool's bank), so low water never leaves a sliver
+	// of pool water beside a drained river
+	float d_own = abs(lp.x - cx) - half_w;
+	float dw = mix(d, max(d, d_own), smoothstep(0.0, 0.8, tide_drop)) + tide_drop;
 	float inside = 1.0 - smoothstep(-aa, aa, dw);
 	float tflat = (1.0 - smoothstep(-aa, aa, d)) * (1.0 - inside);   // the tidal flat between edge and bank
 	float ford = mask.r;

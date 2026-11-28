@@ -191,13 +191,27 @@ public partial class RiverTest : TownTestBase
         {
             var b = t.Boat(i);
             bool on = b.Phase != BoatPhase.Gone && b.Id >= 0;
-            Check(Main.Boats.Drawn(i) == on, $"boat {i} drawn when on the river");
+            // n6 round 9 (the code review; was "drawn when on the river" and "drawn only while on the river or sailing
+            // out to its course's end": the drawn boat sailed a course of its own and finished it): the drawn boat is the
+            // simulation's, so it is drawn exactly while it is on the river.
+            Check(Main.Boats.Drawn(i) == on, $"boat {i} drawn exactly while on the river (drawn {Main.Boats.Drawn(i)}, {b.Phase})");
             if (!on) continue;
             var at = new Vector2((float)(b.PrevX + (b.X - b.PrevX) * a), (float)(b.PrevY + (b.Y - b.PrevY) * a));
-            Check(Main.Boats.Shown(i).DistanceTo(at) < 0.75f, $"boat {i} drawn where it is ({Main.Boats.Shown(i)} vs {at})");
-            int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, b.Loaded / (double)b.Want));
-            Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {b.Loaded} of {b.Want}");
-            Check(Main.Boats.LabelText(i).Contains(b.Good.ToString()) || b.Phase == BoatPhase.Leaving, "boat label names its good: " + Main.Boats.LabelText(i));
+            var sh = Main.Boats.Shown(i);
+            // n6 round 9 (was "across the river within 1.7 cells of the river's middle": the drawn boat sailed a course of
+            // its own): the drawn boat is the simulation's, which sails its line hard against the far bank by the landing.
+            // (the checks "never ahead of the simulation" and "along its course within the sheet's distance" are gone with
+            // the drawn course: there is no lag to measure; docs/plans/n6/boats-progress.md, the code review)
+            Check(sh.DistanceTo(at) <= 0.01f, $"boat {i} drawn where the simulation has it ({sh} vs {at})");
+            // n6 round 10 (was "cargo shown for Loaded of Want"): the hold shows what has landed in it; loads the
+            // simulation put aboard that still wait on the quay or hang in the crane's net are not yet in it.
+            int landed = b.Loaded - (b.Phase == BoatPhase.Moored ? Main.Boats.Landing.Unlanded(Main.Boats.Follower(i)?.Berth ?? -1) : 0);
+            Check(landed >= 0 && landed <= b.Loaded, $"boat {i} landed {landed} of {b.Loaded} aboard");
+            int want = b.Want <= 0 ? 0 : (int)Math.Ceiling(RiverBoats.CargoSlots * Math.Min(1.0, landed / (double)b.Want));
+            Check(Main.Boats.CargoShown(i) == want, $"boat {i} cargo shown {Main.Boats.CargoShown(i)} for {landed} landed of {b.Loaded} aboard of {b.Want}");
+            // Night 6: the floating label is gone; the berth's sign names the good of the boat at it.
+            if (b.Berth >= 0 && b.Phase is BoatPhase.Arriving or BoatPhase.Moored)
+                Check(Main.Boats.Landing.SignText(b.Berth).StartsWith(b.Good.ToString()), $"berth {b.Berth}'s sign names its boat's good: " + Main.Boats.Landing.SignText(b.Berth));
             _boatChecks++;
             if (b.Loaded > 0) _cargoChecks++;
         }
@@ -218,7 +232,12 @@ public partial class RiverTest : TownTestBase
         }
         if (t.CrossingExists(RiverLinkKind.Drawbridge))
         {
-            Check(Math.Abs(Main.River.LiftShown - t.DrawbridgeAngle) < 1e-3, "the drawbridge's leaf follows its angle");
+            // Night 6: the drawn leaf is never lower than the simulation's angle. n6 round 9 (the code review): nor higher
+            // than it by more than one tick's lowering (it is drawn between the simulation's last two ticks): a leaf stuck
+            // up fails (was: a count of frames with the leaf above the angle, never asserted).
+            double tickStep = 1.2 * TownRules.Dt / t.LiftSeconds;
+            Check(Main.River.LiftShown >= t.DrawbridgeAngle - 1e-3, $"the drawbridge's leaf never lower than its angle ({Main.River.LiftShown:0.000} vs {t.DrawbridgeAngle:0.000})");
+            Check(Main.River.LiftShown <= t.DrawbridgeAngle + tickStep + 1e-3, $"the drawbridge's leaf no higher than its angle and a tick ({Main.River.LiftShown:0.000} vs {t.DrawbridgeAngle:0.000})");
             if (t.DrawbridgeAngle > 0.5) _liftSeen++;
         }
     }

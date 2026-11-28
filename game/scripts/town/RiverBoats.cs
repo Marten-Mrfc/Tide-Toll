@@ -5,24 +5,42 @@ using TideToll.Sim.Town;
 namespace TideToll.Game;
 
 /// <summary>
-/// Round 4: the boats on the river where the simulation has them (town.Boat(i), interpolated like villagers): a
-/// rowboat or a barge, coming up from the south edge, waiting for a berth, moored, leaving. A boat's cargo shows on
-/// its deck (loads of its good fill it as they arrive) and a label above it says what it wants and how much it has
-/// ("Flour 12 of 30"), with the skipper's name on a request boat. A small wake trails a moving boat.
+/// The boats on the river. n6 round 9: the drawn boat is the simulation's boat (TownRiverBoats*.cs decides everything:
+/// the one line it sails on, its places, who moves when): each tick its place and its hull's heading
+/// (<see cref="Town.BoatHullDir"/>, the bow up-river; a boat going out drops down astern) are read, the heading turned at
+/// most <see cref="MaxTurn"/> a second toward it, and frames draw between the last two ticks (30, 60 and 120 frames a
+/// second draw the same boat). Hulls are the simulation's: TownRulesRiver.BoatLength and BoatHalfBeam. On the water
+/// (RiverBoats.Life.cs): bob and roll, the rowboat's oars, the barge's sweeps, a V wake that grows with speed, a loaded
+/// boat lower in the water, a pennant on a full one leaving; at the quay the mooring line and the gangplank. The landing's
+/// signs, yard and crane are <see cref="RiverLanding"/>; <see cref="CourseRiver"/> carries the
+/// banks (the harbour pool included), the berths and the posts as the simulation has them.
 /// </summary>
 public partial class RiverBoats : Node3D
 {
     public const float Cell = TownGround.Cell;
     public const int CargoSlots = 6;
+    public const double SubStep = 0.05;
+    /// <summary>Half a hull's beam and its length (cells): the simulation's (TownRulesRiver).</summary>
+    public static double RowBeam => TownRulesRiver.BoatHalfBeam[0];
+    public static double BargeBeam => TownRulesRiver.BoatHalfBeam[1];
+    public static double RowLength => TownRulesRiver.BoatLength[0];
+    public static double BargeLength => TownRulesRiver.BoatLength[1];
+    /// <summary>The drawn bow turns at most this fast toward the simulation's hull (radians a second of game time).</summary>
+    public const double MaxTurn = 100 * Math.PI / 180;
 
     private TownDriver _drv = null!;
-    private Node3D[] _boat = Array.Empty<Node3D>();
+    private Node3D _fleet = null!;
+    public RiverLanding Landing { get; private set; } = null!;
+    private RiverPlan? _plan;
+    private CourseRiver? _river;
+    private BoatFollower[] _f = Array.Empty<BoatFollower>();
+    private Node3D[] _boat = Array.Empty<Node3D>(), _float = Array.Empty<Node3D>();
     private Node3D[] _row = Array.Empty<Node3D>(), _barge = Array.Empty<Node3D>();
     private MeshInstance3D[][] _cargo = Array.Empty<MeshInstance3D[]>();
-    private Label3D[] _label = Array.Empty<Label3D>();
-    private MeshInstance3D[] _wake = Array.Empty<MeshInstance3D>();
-    private int[] _sig = Array.Empty<int>();
+    private int[] _sig = Array.Empty<int>(), _seenId = Array.Empty<int>();
+    private BoatPhase[] _seenPhase = Array.Empty<BoatPhase>();
     private Good[] _cargoGood = Array.Empty<Good>();
+    private bool[] _on = Array.Empty<bool>(), _barged = Array.Empty<bool>();
 
     /// <summary>For tests: where boat slot i is drawn (map cells), whether it is drawn, and its cargo pieces shown.</summary>
     public Vector2 Shown(int i) => i < _boat.Length ? new Vector2(_boat[i].Position.X / Cell, _boat[i].Position.Z / Cell) : default;
@@ -30,196 +48,211 @@ public partial class RiverBoats : Node3D
     public int CargoShown(int i)
     {
         int n = 0;
-        if (i < _cargo.Length) foreach (var c in _cargo[i]) if (c.Visible) n++;
+        if (i < _cargo.Length) foreach (var c in _cargo[i]) if (c != null && c.Visible) n++;
         return n;
     }
-    public string LabelText(int i) => i < _label.Length ? _label[i].Text : "";
-    public bool Moving(int i) => i < _wake.Length && _wake[i].Visible;
+    /// <summary>Night 6: the floating label is gone (the berth's sign says it, <see cref="RiverLanding.SignText"/>).</summary>
+    public string LabelText(int i) => "";
+    /// <summary>For tests: the drawn boat's bow (the simulation's heading convention) and the pose and phase read from the
+    /// simulation (<see cref="BoatFollower"/>).</summary>
+    public double ShownHeading(int i) => i < DrawnHeading.Length ? DrawnHeading[i] : 0;
+    public BoatFollower? Follower(int i) => i < _f.Length ? _f[i] : null;
+    public CourseRiver? Course => _river;
+    public bool IsBarge(int i) => i < _barged.Length && _barged[i];
+    public bool On(int i) => i < _on.Length && _on[i];
 
     public void Init(TownDriver drv)
     {
         _drv = drv;
         Name = "Boats";
+        _fleet = new Node3D { Name = "Fleet" };
+        AddChild(_fleet);
+        Landing = new RiverLanding { Name = "Landing" };
+        AddChild(Landing);
+        Landing.Init(drv, this);
+        drv.Stepped += OnTick;
+    }
+
+    /// <summary>The river as drawn for this town: the simulation's water edges per row (the harbour pool included), its
+    /// berths and waiting places, and the crossings a waiting boat's post keeps clear of.</summary>
+    private void MakeCourse(Town t, RiverPlan rp)
+    {
+        int n = t.Plan.Map.Size;
+        // (round 9: the simulation's banks, the harbour pool included, its berths and post, its quay)
+        var west = new double[n]; var east = new double[n];
+        for (int y = 0; y < n; y++) { west[y] = rp.West[y]; east[y] = rp.East[y]; }
+        var shape = new CourseShape();
+        shape.ClearRows = new[] { rp.FordRow, rp.FerryRow, rp.FootRow, rp.DrawRow };
+        shape.DrawRow = rp.DrawRow;
+        shape.QuayFace = Town.QuayFace; shape.Clear = Town.QuayOff;
+        _river = new CourseRiver(shape, west, east, rp.BerthY, rp.WaitY, rp.LandingRow);
+        _plan = rp;
     }
 
     private void Build(int n)
     {
-        _boat = new Node3D[n]; _row = new Node3D[n]; _barge = new Node3D[n];
-        _cargo = new MeshInstance3D[n][]; _label = new Label3D[n]; _wake = new MeshInstance3D[n];
-        _sig = new int[n]; _cargoGood = new Good[n];
+        foreach (var c in _fleet.GetChildren()) { _fleet.RemoveChild(c); c.QueueFree(); }
+        _boat = new Node3D[n]; _float = new Node3D[n]; _row = new Node3D[n]; _barge = new Node3D[n];
+        _cargo = new MeshInstance3D[n][]; _cargoReach = new float[n];
+        _sig = new int[n]; _cargoGood = new Good[n]; _seenId = new int[n]; _seenPhase = new BoatPhase[n];
+        _on = new bool[n]; _barged = new bool[n];
+        _f = new BoatFollower[n];
+        _px = new double[n]; _py = new double[n]; _ph = new double[n]; DrawnHeading = new double[n];
+        BuildLife(n);
+        BuildWake(n);
         for (int i = 0; i < n; i++)
         {
             var b = new Node3D { Name = "Boat" + i, Visible = false };
-            AddChild(b);
+            _fleet.AddChild(b);
             _boat[i] = b;
-            _row[i] = Hull(ModelLib.Pick("rowboat", "ferry-raft"), 4.2f);
-            _barge[i] = Hull(ModelLib.Pick("barge", "rowboat"), 8.5f);
-            b.AddChild(_row[i]); b.AddChild(_barge[i]);
+            var fl = new Node3D { Name = "Float" };
+            b.AddChild(fl);
+            _float[i] = fl;
+            _row[i] = Hull(ModelLib.Pick("rowboat", "ferry-raft"), (float)(RowLength * Cell), out var oars);
+            _barge[i] = Hull(ModelLib.Pick("barge", "rowboat"), (float)(BargeLength * Cell), out _);
+            fl.AddChild(_row[i]); fl.AddChild(_barge[i]);
             if (Crew(false) is { } bm) _row[i].AddChild(Unscaled(bm, _row[i]));
             if (Crew(true) is { } sk) _barge[i].AddChild(Unscaled(sk, _barge[i]));
             _cargo[i] = new MeshInstance3D[CargoSlots];
-            _label[i] = new Label3D
-            {
-                Name = "Wants", Visible = false, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 36, PixelSize = 0.026f,
-                Modulate = Palette.Ink, OutlineModulate = new Color(Palette.Paper, 0.95f), OutlineSize = 16, Font = UiKit.UiBold,
-                Position = new Vector3(0, 5.5f, 0), DoubleSided = true,
-            };
-            b.AddChild(_label[i]);
-            _wake[i] = new MeshInstance3D { Name = "Wake", Mesh = WakeMesh(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
-            b.AddChild(_wake[i]);
+            AddLifeParts(i);
+            AddWake(i);
+            if (oars is { } o) { _oarL[i] = o.l; _oarR[i] = o.r; }
             _sig[i] = int.MinValue;
             _cargoGood[i] = Good.None;
+            _seenId[i] = -1;
+            _f[i] = new BoatFollower();
         }
-    }
-
-    /// <summary>Undo the hull's fit scale on a child placed in game metres.</summary>
-    private static Node3D Unscaled(Node3D child, Node3D hull)
-    {
-        float k = 1f / Math.Max(0.01f, hull.Scale.X);
-        child.Scale *= k;
-        child.Position *= k;
-        return child;
-    }
-
-    /// <summary>A hull fitted to its length, its front (+Z) along the boat's heading.</summary>
-    private static Node3D Hull(string model, float length)
-    {
-        var aabb = ModelLib.Mesh(model).GetAabb();
-        float l = Math.Max(0.1f, Math.Max(aabb.Size.X, aabb.Size.Z));
-        var root = new Node3D { Visible = false };
-        var m = ModelLib.Instance(model, "Model");
-        // Hull models are long along x or z; turn an x-long one so its length runs along +Z.
-        if (aabb.Size.X > aabb.Size.Z) m.Rotation = new Vector3(0, MathF.PI / 2f, 0);
-        root.Scale = Vector3.One * (length / l);
-        root.AddChild(m);
-        return root;
-    }
-
-    private void SetCargo(int i, Good g, bool barge)
-    {
-        foreach (var c in _cargo[i]) c?.QueueFree();
-        if (g == Good.Cloth) { SetClothRolls(i, barge); _cargoGood[i] = g; return; }
-        string model = TownVillagers.LoadModel(g);
-        // Round n3 (RV): the load models are built in a carrier's frame (held at the hands), so each piece is set down by
-        // its own box: its foot on the deck, its middle on its spot, two by three in the hold (the barge's hold is
-        // amidships, the rowboat's between its thwarts), a little larger than a carried load so the good reads.
-        var aabb = ModelLib.Mesh(model).GetAabb();
-        float sc = barge ? 2.0f : 1.5f;
-        float deck = barge ? 0.8f : 0.25f, zc = barge ? -0.35f : 0.1f, dzr = barge ? 1.05f : 0.72f, dxc = barge ? 1.0f : 0.62f;
-        var mid = aabb.Position + aabb.Size / 2f;
-        for (int k = 0; k < CargoSlots; k++)
-        {
-            var m = ModelLib.Instance(model, "Cargo" + k);
-            int col = k % 2, rowk = k / 2;
-            m.Scale = Vector3.One * sc;
-            m.Rotation = new Vector3(0, (k % 3) * 0.35f - 0.35f, 0);
-            var off = m.Basis * new Vector3(mid.X, aabb.Position.Y, mid.Z);
-            m.Position = new Vector3((col - 0.5f) * dxc, deck, zc + (rowk - 1f) * dzr) - off;
-            m.Visible = false;
-            _boat[i].AddChild(m);
-            _cargo[i][k] = m;
-        }
-        _cargoGood[i] = g;
-    }
-
-    private static CylinderMesh? _rollMesh;
-
-    /// <summary>After the review (n3 RV): cloth in a hold is plain rolled bolts (style sheet section 6): Brick cylinders laid
-    /// across the hold, two to a row, no stripe (the carried cloth's Limewash stripe read as a second awning on a barge).</summary>
-    private void SetClothRolls(int i, bool barge)
-    {
-        _rollMesh ??= new CylinderMesh
-        {
-            TopRadius = 0.24f, BottomRadius = 0.24f, Height = 0.95f, RadialSegments = 8, Rings = 1,
-            Material = new StandardMaterial3D { AlbedoColor = Palette.Brick, Roughness = 1f },
-        };
-        float sc = barge ? 1f : 0.7f;
-        float deck = barge ? 0.8f : 0.25f, zc = barge ? -0.35f : 0.1f, dzr = barge ? 0.75f : 0.5f, dxc = barge ? 1.05f : 0.72f;
-        for (int k = 0; k < CargoSlots; k++)
-        {
-            int col = k % 2, rowk = k / 2;
-            var m = new MeshInstance3D { Name = "Cargo" + k, Mesh = _rollMesh, Visible = false };
-            m.Scale = Vector3.One * sc;
-            m.Rotation = new Vector3(0, 0, MathF.PI / 2f);   // lying across the hold (along the boat's X)
-            m.Position = new Vector3((col - 0.5f) * dxc, deck + 0.24f * sc, zc + (rowk - 1f) * dzr);
-            _boat[i].AddChild(m);
-            _cargo[i][k] = m;
-        }
-    }
-
-    /// <summary>Round n3 (RV): someone aboard: the boatman at the rowboat's stern, the skipper at the barge's tiller.</summary>
-    private static Node3D? Crew(bool barge)
-    {
-        if (!ModelLib.Has("villager")) return null;
-        var man = ModelLib.Instance("villager", barge ? "Skipper" : "Boatman");
-        man.Scale = Vector3.One * (barge ? 0.95f : 0.8f);
-        man.Position = barge ? new Vector3(0.4f, 0.75f, -3.6f) : new Vector3(0, 0.15f, -1.45f);
-        return man;
-    }
-
-    private static ArrayMesh WakeMesh()
-    {
-        // A pale V behind the stern, flat on the water.
-        var st = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
-        var c0 = new Color(Palette.Paper, 0.55f); var c1 = new Color(Palette.Paper, 0f);
-        float y = 0.06f;
-        void Arm(float s)
-        {
-            st.SetColor(c0); st.AddVertex(new Vector3(0.6f * s, y, -1.5f));
-            st.SetColor(c0); st.AddVertex(new Vector3(0.9f * s, y, -1.8f));
-            st.SetColor(c1); st.AddVertex(new Vector3(3.2f * s, y, -7f));
-            st.SetColor(c1); st.AddVertex(new Vector3(2.6f * s, y, -7f));
-            st.SetColor(c0); st.AddVertex(new Vector3(0.6f * s, y, -1.5f));
-            st.SetColor(c1); st.AddVertex(new Vector3(3.2f * s, y, -7f));
-        }
-        Arm(1); Arm(-1);
-        var mesh = st.Commit();
-        mesh.SurfaceSetMaterial(0, new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-        });
-        return mesh;
     }
 
     public override void _Process(double delta)
     {
         var t = _drv.Town;
+        if (!RiverReady(t)) return;
         int n = t.BoatCount;
-        if (n != _boat.Length) { foreach (var c in GetChildren()) { RemoveChild(c); c.QueueFree(); } Build(n); }
         float a = _drv.Alpha;
-        for (int i = 0; i < n; i++)
+        // Ticks the driver ran without telling (a test's RunBot, a load): the boats where the simulation has them now.
+        if (t.Tick != _tickSeen) { for (int i = 0; i < n; i++) Track(t, i, true); KeepPose(n); _tickSeen = t.Tick; }
+        for (int i = 0; i < n; i++) Draw(t, i, a, (float)delta);
+        Landing.Frame(t, (float)delta);
+        for (int i = 0; i < n; i++) Cargo(t, i);
+    }
+
+    /// <summary>The arrays sized for this town's boats (a new river or a new count rebuilds).</summary>
+    private bool RiverReady(Town t)
+    {
+        var rp = t.RiverPlan;
+        if (rp == null) { if (_boat.Length > 0) Build(0); _plan = null; _tickSeen = -1; return false; }
+        if (!ReferenceEquals(rp, _plan) || _river == null) { MakeCourse(t, rp); Build(0); _tickSeen = -1; }
+        if (t.BoatCount != _boat.Length) { Build(t.BoatCount); _tickSeen = -1; }
+        return true;
+    }
+
+    private long _tickSeen = -1;
+    private double[] _px = Array.Empty<double>(), _py = Array.Empty<double>(), _ph = Array.Empty<double>();
+    /// <summary>For tests: called after the boats have followed each simulation tick (the same at every frame rate).</summary>
+    public event Action? Ticked;
+
+    /// <summary>Each simulation tick, in boat order: the boats read from the simulation; frames only draw between the last
+    /// two ticks' places. So 30, 60 and 120 frames a second play the same river.</summary>
+    private void OnTick()
+    {
+        var t = _drv.Town;
+        if (!RiverReady(t)) return;
+        int n = t.BoatCount;
+        bool jump = _tickSeen < 0 || t.Tick - _tickSeen != 1;
+        KeepPose(n);
+        for (int i = 0; i < n; i++) Track(t, i, jump);
+        if (jump) KeepPose(n);
+        ShipTick(t);
+        LeafTick(t);
+        _tickSeen = t.Tick;
+        Ticked?.Invoke();
+    }
+
+    private void KeepPose(int n)
+    {
+        if (_px.Length != n) { _px = new double[n]; _py = new double[n]; _ph = new double[n]; }
+        for (int i = 0; i < n; i++) { _px[i] = _f[i].X; _py[i] = _f[i].Y; _ph[i] = _f[i].Heading; }
+    }
+
+    /// <summary>Boat slot i read from the simulation (each tick): its place, its hull's heading with the bow up-river
+    /// (turned at most MaxTurn a second; at once on a jump or a new boat), its speed, its phase.</summary>
+    private void Track(Town t, int i, bool jump)
+    {
+        var v = t.Boat(i);
+        var f = _f[i];
+        bool live = v.Phase != BoatPhase.Gone && v.Id >= 0;
+        if (!live) { _on[i] = false; _seenId[i] = v.Id; return; }
+        bool fresh = v.Id != _seenId[i];
+        bool barge = v.Kind == BoatKind.Barge;
+        t.BoatHullDir(i, out double ux, out double uy);
+        double want = Math.Atan2(-uy, -ux), h = want;
+        if (!fresh && !jump)
         {
-            var v = t.Boat(i);
-            var b = _boat[i];
-            bool on = v.Phase != BoatPhase.Gone && v.Id >= 0;
-            b.Visible = on;
-            if (!on) continue;
-            float x = (float)(v.PrevX + (v.X - v.PrevX) * a), y = (float)(v.PrevY + (v.Y - v.PrevY) * a);
-            b.Position = new Vector3(x * Cell, 0, y * Cell);
-            b.Rotation = new Vector3(0, TownVillagers.HeadingYaw(v.Heading), 0);
-            bool barge = v.Kind == BoatKind.Barge;
-            _row[i].Visible = !barge; _barge[i].Visible = barge;
-            bool moving = v.Phase is BoatPhase.Arriving or BoatPhase.Leaving;
-            _wake[i].Visible = moving;
-            // Round 5: the label stands over the water east of the boat (the quay is on the west bank), clear of both.
-            _label[i].Position = b.Basis.Inverse() * new Vector3(barge ? 7.5f : 5.5f, barge ? 4f : 3.5f, 0);
-            // Round 6: labels count loads (Town.BoatCargoText, a cached string per slot), so the signature uses the same text.
-            string cargo = t.BoatCargoText(i);
-            int sig = HashCode.Combine(v.Id, cargo, (int)v.Phase, (int)v.Good, v.Request, v.Loaded >= v.Want);
-            if (sig == _sig[i]) continue;
-            _sig[i] = sig;
-            if (_cargoGood[i] != v.Good || _cargo[i][0] == null || _cargo[i][0].GetParent() != b) SetCargo(i, v.Good, barge);
-            int show = v.Want <= 0 ? 0 : (int)Math.Ceiling(CargoSlots * Math.Min(1.0, v.Loaded / (double)v.Want));
-            for (int k = 0; k < CargoSlots; k++) _cargo[i][k].Visible = k < show;
-            // Round 5: short labels (the skipper's name is on the request card).
-            _label[i].Text = v.Phase switch
-            {
-                BoatPhase.Leaving => v.Loaded >= v.Want ? "Full, leaving" : "Leaving, " + cargo,
-                BoatPhase.Waiting => cargo + ", waiting",
-                _ => cargo,
-            };
+            double d = CourseRiver.Wrap(want - f.Heading), m = MaxTurn * TownRules.Dt;
+            h = f.Heading + Math.Clamp(d, -m, m);
+        }
+        double speed = Math.Sqrt((v.X - v.PrevX) * (v.X - v.PrevX) + (v.Y - v.PrevY) * (v.Y - v.PrevY)) / TownRules.Dt;
+        int slot = v.Berth < 0 && v.Phase is BoatPhase.Arriving or BoatPhase.Waiting ? Math.Max(0, v.WaitSlot) : -1;
+        f.Mirror(v.Id, barge ? BargeBeam : RowBeam, barge ? BargeLength : RowLength, v.Phase, v.Berth, slot, v.X, v.Y, h, speed);
+        if (fresh)
+        {
+            _barged[i] = barge;
+            _seenId[i] = v.Id;
+            ResetLife(i);
+            // (a boat first seen lying, a loaded town's, has its sweeps shipped already)
+            _ship[i] = _shipShown[i] = ShipWanted(t, i, v) ? 1f : 0f;
+            _px[i] = f.X; _py[i] = f.Y; _ph[i] = f.Heading;
+        }
+        _seenPhase[i] = v.Phase;
+        _on[i] = true;
+    }
+
+    /// <summary>The frame: each boat drawn between its last two ticks' places, and everything on it eased.</summary>
+    private void Draw(Town t, int i, float a, float delta)
+    {
+        var v = t.Boat(i);
+        var f = _f[i];
+        var b = _boat[i];
+        bool live = v.Phase != BoatPhase.Gone && v.Id >= 0;
+        b.Visible = _on[i];
+        if (!_on[i]) return;
+        bool isBarge = _barged[i];
+        _row[i].Visible = !isBarge; _barge[i].Visible = isBarge;
+        // (the simulation's own place between its last two ticks: the drawn boat is the simulation's)
+        double x = v.PrevX + (v.X - v.PrevX) * a, y = v.PrevY + (v.Y - v.PrevY) * a;
+        double h = _ph[i] + CourseRiver.Wrap(f.Heading - _ph[i]) * a;
+        b.Position = new Vector3((float)x * Cell, 0, (float)y * Cell);
+        b.Rotation = new Vector3(0, TownVillagers.HeadingYaw(h), 0);
+        DrawnHeading[i] = h;
+        Life(t, i, v, f, live, _drv.Paused ? 0 : delta * _drv.Speed, delta);
+    }
+
+    /// <summary>The cargo in boat i's hold (after the landing's frame, which knows what has landed).</summary>
+    private void Cargo(Town t, int i)
+    {
+        var v = t.Boat(i);
+        if (!_on[i] || v.Phase == BoatPhase.Gone || v.Id < 0) return;
+        var f = _f[i];
+        bool isBarge = _barged[i];
+        // (n6 round 10: the hold shows what has landed in it: loads still on the quay or in the crane's net are left out)
+        int landed = Math.Max(0, v.Loaded - (v.Phase == BoatPhase.Moored ? Landing.Unlanded(f.Berth) : 0));
+        int sig = HashCode.Combine(v.Id, landed, v.Want, (int)v.Good);
+        if (sig == _sig[i]) return;
+        _sig[i] = sig;
+        if (_cargoGood[i] != v.Good || _cargo[i][0] == null || _cargo[i][0].GetParent() != _float[i]) SetCargo(i, v.Good, isBarge);
+        int show = v.Want <= 0 ? 0 : (int)Math.Ceiling(CargoSlots * Math.Min(1.0, landed / (double)v.Want));
+        for (int k = 0; k < CargoSlots; k++) _cargo[i][k].Visible = k < show;
+    }
+
+    /// <summary>Per tick: sweeps and oars shipped or out (RiverBoats.Sweeps.cs, ShipWanted).</summary>
+    private void ShipTick(Town t)
+    {
+        for (int i = 0; i < _f.Length; i++)
+        {
+            if (!_on[i]) continue;
+            bool shipNow = ShipWanted(t, i, t.Boat(i));
+            _ship[i] = Mathf.MoveToward(_ship[i], shipNow ? 1f : 0f, 1.1f * (float)TownRules.Dt);
         }
     }
 }

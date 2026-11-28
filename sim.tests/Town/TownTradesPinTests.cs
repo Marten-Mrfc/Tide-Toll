@@ -5,7 +5,14 @@ using T = TideToll.Sim.Town.Town;
 namespace TideToll.Sim.Tests.Town;
 
 /// <summary>Trades (n7 step 2): with the town's filling off and every villager a Helper, a run is tick for tick the run
-/// before trades existed. The hashes were recorded on the main branch (70922b8) before any trade rule was written.</summary>
+/// before trades existed. The hashes were recorded on the main branch (70922b8) before any trade rule was written.
+/// n6 round 9 (the boats, 28 November): recorded anew when the boats' simulation was final, merged with the second age's
+/// trades (the harbour pool, boats that take turns and follow one another, the 3.5-cell barge, the open river a quarter
+/// faster, no third boat in a row for one good, post 0 off the drawbridge's approach, TollStep 0.26; intermediate
+/// recordings on the branch were superseded): the runs play eight minutes of the second
+/// age, so the boats move them. Up to the commit before the boats' this pin proved "trades off changes nothing"; from the
+/// boats' commit on it pins the boats' new play as well. Old hashes: 23405C6D2BFF08FF, 720BAB93E8574BC7, EC5C8EFC433BE9D2,
+/// 24C2446B81552C58, 8D58F95A19B63546, CD1BBC535FF89E58.</summary>
 public class TownTradesPinTests
 {
     /// <summary>A fingerprint of a whole run: every 10 ticks the coin, renown, level, purchases and every villager's job,
@@ -74,12 +81,12 @@ public class TownTradesPinTests
     }
 
     [Theory]
-    [InlineData(1, BotKind.Payback, "23405C6D2BFF08FF")]
-    [InlineData(2, BotKind.Payback, "720BAB93E8574BC7")]
-    [InlineData(3, BotKind.Payback, "EC5C8EFC433BE9D2")]
-    [InlineData(1, BotKind.Cheapest, "24C2446B81552C58")]
-    [InlineData(2, BotKind.Cheapest, "8D58F95A19B63546")]
-    [InlineData(3, BotKind.Cheapest, "CD1BBC535FF89E58")]
+    [InlineData(1, BotKind.Payback, "AE833210952166A0")]
+    [InlineData(2, BotKind.Payback, "FFDE0DA380EBAFD7")]
+    [InlineData(3, BotKind.Payback, "FEF015FC9F8629DF")]
+    [InlineData(1, BotKind.Cheapest, "FC313286D281B943")]
+    [InlineData(2, BotKind.Cheapest, "3DD94A4A2C82EF83")]
+    [InlineData(3, BotKind.Cheapest, "C4A222FA749858D9")]
     public void WithTradesOffARunIsTheRunBeforeTrades(int seed, BotKind kind, string want)
     {
         Assert.Equal(want, RunHash(seed, kind, true));

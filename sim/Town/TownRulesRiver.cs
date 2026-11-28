@@ -65,7 +65,36 @@ public static class TownRulesRiver
     // ---- Boats ----
     public static int MaxBoats = 3;                // on the river at once (moored, waiting or moving)
     public static double BoatGap = 15;             // seconds between two arrivals
-    public static double BoatSpeed = 3.0;          // cells per second on the river
+    public static double BoatSpeed = 3.0;          // cells per second on the river (in the landing stretch)
+    // n6 round 9: on the open river below the landing stretch a quarter faster (cells per second). Why: one boat moves in
+    // the stretch at a time and nobody meets anybody, so a visit takes the river twice in turn; this gives back part of
+    // the visits an age that boats passing each other had (the lead's order of 28 November: at most a quarter).
+    public static double OpenRiverSpeed = 3.75;
+    // n6 round 9 (the lead's decision, 28 November): no more than this many boats in a row ask for the same good; the
+    // next takes the next good in the town's list (TownRiver.SpawnBoat). Why: runs of four wool boats while the pasture
+    // could hardly be reached came in 5 of 40 runs (seeds 1 to 10, four bots) and, with boats now taking turns, left the
+    // landing idle (seed 8 cheapest: the landing's share by the middle of the age 0.284; with this rule 0.382, and every
+    // band passes).
+    // n6 round 9: villagers are kept off the drawbridge while a boat bound through it has its leading end this many rows
+    // from the passage (TownRiverBoats.BoatNearDraw); post 0 lies further off than that (TownRiverHarbour), so a boat
+    // lying there for its turn does not hold the bridge (it held it on every map: the crossing wait band).
+    public static double DrawApproach = 3.0;
+    public static int SameGoodRun = 2;            // (1 or 2: the river's state remembers the last two goods)
+    // n6 round 5, the boats' traffic (TownRiverBoats.cs): hulls (rowboat, barge) in cells, as drawn; way gathered and lost
+    // per second (cells/s^2); sideways from the line to a berth or post and back (cells/s); a gap kept at the mouth.
+    // (n6 round 9: the barge 3.5 by 1.0 cells, was 4.25 by 1.0 (round 8) and 4.25 by 1.44: shorter helps most on the
+    // river's stepped banks; the static proof, TownBoatProofTests.)
+    // Rowboat 2.1 cells (4.2 m): the drawn model's length; barge 3.5: the longest that passes a barge lying at the
+    // lower berth on 93 maps in 100 (the proof over 5000 seeds; the rest work as a stack), still more than half again a rowboat.
+    public static double[] BoatLength = { 2.1, 3.5 };
+    // Half beams: the drawn hulls' (1.5 m and 2.0 m across) to the nearest hundredth of a cell; the proof's margin
+    // (Town.Margin) is kept outside them.
+    public static double[] BoatHalfBeam = { 0.38, 0.5 };
+    // Way gathered (2.5 cells/s^2: from rest to the open river's speed in a hull's length and a half) and lost (4.0:
+    // the prototype's brake, tools/mockup/boat_course.py, so a boat stops inside its own length from the landing
+    // stretch's speed); sideways 1.0 cells/s: a berth's or the post's step off the line (under a cell) in about a
+    // second, slow enough to read as a boat coming alongside, not sliding.
+    public static double BoatAccel = 2.5, BoatBrake = 4.0, BoatSideways = 1.0;
     // Cargo wanted: the town's coin per minute (at the boat's arrival) times these minutes, in units at the boat's price
     // (rowboat, barge; before the crane), at least BoatMinUnits. So boats take a steady share of the town's work at any size.
     public static double[] BoatMinutes = { 0.6, 1.4 };
@@ -101,7 +130,10 @@ public static class TownRulesRiver
     public static double LiftTime = 4.0;           // seconds to lift or lower the drawbridge before the winch
     public static double WinchStep = 0.12;          // lift time shrinks by this share per winch step
     public static double TollBase = 3000;            // coin per boat that passes the drawbridge
-    public static double TollStep = 0.25;          // more toll per toll step
+    // more toll per toll step (n6 round 9: was 0.25; boats now take the river in turn and come one way at a time, post 0
+    // lies three rows further from the drawbridge, so a few fewer pass it before the seal: "toll steps back, all runs" had
+    // 1.9 % at 0.25 and has 5.3 % at 0.26 with the boats' final rule (6.1 % when first measured); a toll-only constant moves only what a toll step brings)
+    public static double TollStep = 0.26;
 
     // ---- Purchases ----
     public static double FerryPrice = 2000, BerthPrice = 5000;

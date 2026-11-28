@@ -120,6 +120,10 @@ def quay_deck():
 
 
 def quay_crane():
+    """Night 6 (the game's crane): four nodes. base (stone base, turntable, post, struts) at the origin; jib (the
+    jib, stay, counterweight and sheave; it turns about the post, local Y) with its pivot at the turntable; rope (one
+    metre of rope from 0 down to -1 along Y: the game stretches it) at the sheave; net (hook block, net and four sacks,
+    origin at the hook's eye) under it. Posed as before when the nodes stand where they are written (mid-swing)."""
     rng = random.Random(SEED + 1)
     m = glb.Mesh()
     # a stepped stone base: two courses of dressed blocks
@@ -137,56 +141,61 @@ def quay_crane():
     beam(m, (0, yb + 0.2, 0), (0, yb + 3.4, 0), 0.42, 0.42, WOOD, up=(1, 0, 0))     # post
     for sx, sz in ((1, 0), (-1, 0), (0, 1), (0, -1)):                               # four raking struts
         beam(m, (sx * 0.85, yb + 0.2, sz * 0.85), (sx * 0.15, yb + 2.0, sz * 0.15), 0.18, 0.18, DARK)
-    # the jib: two beams rising along +X, tied with blocks, a pulley at its tip
-    tip = np.array((5.0, yb + 4.6, 0.0))
-    root = np.array((-0.8, yb + 2.6, 0.0))
-    for dz in (-0.18, 0.18):
-        beam(m, root + (0, 0, dz), tip + (0, 0, dz), 0.16, 0.26, WOOD)
-    for u in (0.25, 0.5, 0.75):
-        p = root + (tip - root) * u
-        m.add_box(tuple(p - (0, 0.16, 0)), (0.22, 0.32, 0.5), DARK)
-    beam(m, (0, yb + 3.4, 0), tuple(root + (tip - root) * 0.45), 0.16, 0.16, DARK)   # stay from the post to the jib
-    m.add_box((-0.9, yb + 2.2, 0), (0.6, 0.55, 0.62), "Concrete")                  # counterweight
-    m.add_cylinder((tip[0], tip[1] - 0.22, -0.15), 0.24, 0.3, "Slate roof", segments=7)   # the sheave
-    hook_y = 2.6
-    tube(m, (tip[0], tip[1] - 0.1, 0), (tip[0], hook_y + 1.0, 0), 0.045, "Trail earth", n=5)
-    beam(m, (tip[0], hook_y + 1.0, 0), (tip[0], hook_y + 0.75, 0), 0.12, 0.12, "Slate roof")  # hook block
-    # the net of sacks: four sacks bundled, net cords over them, gathered at the hook
+    # the jib (its own node, pivot at the turntable): two beams rising along +X, tied with blocks, a sheave at its tip
+    j = glb.Mesh()
+    P = np.array((0.0, yb, 0.0))
+    tip = np.array((5.0, yb + 4.6, 0.0)) - P
+    root = np.array((-0.8, yb + 2.6, 0.0)) - P
+    beam(j, root, tip, 0.5, 0.3, WOOD)                                   # one solid jib (n6 ink rule: no lattice)
+    beam(j, (0, 3.4, 0), tuple(root + (tip - root) * 0.45), 0.16, 0.16, DARK)       # stay from the post to the jib
+    j.add_box((-0.9, 2.2 - 0.0, 0), (0.6, 0.55, 0.62), "Concrete")                 # counterweight
+    j.add_cylinder((tip[0], tip[1] - 0.22, -0.15), 0.24, 0.3, "Slate roof", segments=7)   # the sheave
+    # the rope: one metre down from the sheave (the game stretches it to the hook)
+    r = glb.Mesh()
+    tube(r, (0, 0, 0), (0, -1.0, 0), 0.05, "Trail earth", n=5)
+    # the net under the hook: hook block, four sacks bundled, net cords gathered at the hook's eye (origin)
+    nt = glb.Mesh()
+    beam(nt, (0, 0, 0), (0, -0.25, 0), 0.14, 0.14, "Slate roof")                   # hook block
     srng = random.Random(SEED + 2)
     for k, (dx, dz) in enumerate(((-0.25, -0.22), (0.25, -0.2), (-0.2, 0.25), (0.25, 0.24))):
-        lying_sack(m, srng, tip[0] + dx * 0.4, hook_y - 0.55 + (k // 2) * 0.05, dz, "Limewash", band="Packed earth", yaw=0.4 + k * 0.6)
+        lying_sack(nt, srng, dx * 0.4, -1.3 + (k // 2) * 0.05, dz, "Limewash", band="Packed earth", yaw=0.4 + k * 0.6)
     for a in range(5):
         ang = 2 * math.pi * a / 5
-        p = (tip[0] + 0.62 * math.cos(ang), hook_y - 0.3, 0.62 * math.sin(ang))
-        tube(m, p, (tip[0], hook_y + 0.75, 0), 0.03, "Mud", n=4)
-    ring = [(tip[0] + 0.62 * math.cos(2 * math.pi * a / 10), hook_y - 0.3, 0.62 * math.sin(2 * math.pi * a / 10)) for a in range(10)]
+        tube(nt, (0.62 * math.cos(ang), -1.05, 0.62 * math.sin(ang)), (0, -0.25, 0), 0.035, "Mud", n=4)
+    ring = [(0.62 * math.cos(2 * math.pi * a / 10), -1.05, 0.62 * math.sin(2 * math.pi * a / 10)) for a in range(10)]
     for a, b in zip(ring, ring[1:] + ring[:1]):
-        tube(m, a, b, 0.03, "Mud", n=4)
-    return m
+        tube(nt, a, b, 0.035, "Mud", n=4)
+    hook_y = 2.6
+    tipw = tip + P
+    return [("base", m), ("jib", j, None, tuple(P)), ("rope", r, None, (float(tipw[0]), float(tipw[1] - 0.1), 0.0)),
+            ("net", nt, None, (float(tipw[0]), hook_y + 1.0, 0.0))]
 
 
 def quay_treadwheel():
+    """Night 6: two nodes, frame (A-frames, axle, footing) and wheel (rims, spokes, treads), the wheel's pivot on the
+    axle so the game turns it about local X while the crane works."""
     m = glb.Mesh()
+    w = glb.Mesh()
     R, W = 1.55, 1.1                                                     # wheel radius, width across (X)
     cy = R + 0.25
     n = 14
     for sx in (-W / 2, W / 2):                                           # two rims and their spokes
-        pts = [(sx, cy + R * math.cos(2 * math.pi * k / n), R * math.sin(2 * math.pi * k / n)) for k in range(n)]
+        pts = [(sx, R * math.cos(2 * math.pi * k / n), R * math.sin(2 * math.pi * k / n)) for k in range(n)]
         for a, b in zip(pts, pts[1:] + pts[:1]):
-            beam(m, a, b, 0.12, 0.16, WOOD, up=(1, 0, 0))
-        for k in range(0, n, 2):
-            beam(m, (sx, cy, 0), pts[k], 0.1, 0.1, DARK, up=(1, 0, 0))
-    for k in range(n):                                                   # the treads across the rims
-        a = 2 * math.pi * (k + 0.5) / n
-        y, z = cy + (R - 0.05) * math.cos(a), (R - 0.05) * math.sin(a)
-        beam(m, (-W / 2, y, z), (W / 2, y, z), 0.14, 0.06, PLANK)
+            beam(w, a, b, 0.12, 0.16, WOOD, up=(1, 0, 0))
+        for k in range(0, n, n // 4 + 1):                                # four spokes a side (n6 ink rule: few lines)
+            beam(w, (sx, 0, 0), pts[k], 0.12, 0.12, DARK, up=(1, 0, 0))
+    for k in range(6):                                                   # six treads across the rims, two tones
+        a = 2 * math.pi * (k + 0.5) / 6
+        y, z = (R - 0.05) * math.cos(a), (R - 0.05) * math.sin(a)
+        beam(w, (-W / 2, y, z), (W / 2, y, z), 0.22, 0.06, PLANK if k % 2 else "Reed and thatch")
     tube(m, (-W / 2 - 0.5, cy, 0), (W / 2 + 0.5, cy, 0), 0.1, "Slate roof", n=6)   # axle
     for sx in (-W / 2 - 0.4, W / 2 + 0.4):                               # A-frames
         beam(m, (sx, 0, -0.9), (sx, cy + 0.1, 0), 0.18, 0.18, DARK)
         beam(m, (sx, 0, 0.9), (sx, cy + 0.1, 0), 0.18, 0.18, DARK)
         beam(m, (sx, 0.6, -0.6), (sx, 0.6, 0.6), 0.12, 0.12, DARK)
     m.add_box((0, 0, 0), (W + 1.2, 0.12, 2.2), "Concrete")               # a stone footing
-    return m
+    return [("frame", m), ("wheel", w, None, (0.0, cy, 0.0))]
 
 
 def stack_sacks(colour, band=None, seed=0):

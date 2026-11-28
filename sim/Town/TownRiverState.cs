@@ -22,6 +22,7 @@ public sealed class BoatState
     public int Skipper;              // index into TownRulesRiver.SkipperNames
     public bool TollPaid, Filled;
     public double X, Y, PrevX, PrevY, Heading;
+    public double Speed;             // n6 round 5: cells per second along the river (0 in a save from before)
 }
 
 /// <summary>The second age's whole mutable state; null in TownState.River until the age is rung in.</summary>
@@ -47,8 +48,12 @@ public sealed class RiverState
     public int Cottages;                 // river cottages given (each houses TownRules.PerCottage)
 
     public BoatState[] Boats = Array.Empty<BoatState>();
+    public int ReachHolder = -1;         // n6 round 5: the boat under way in the landing reach (-1: none)
     public double NextBoatAt;
     public int BoatsCome, BoatsFilled, BoatsShort, BoatRequestsMet;
+    /// <summary>n6 round 9: the goods the last two boats came for (newest first; None in a save from before), so no more
+    /// than two in a row ask for the same good (TownRulesRiver.SameGoodRun).</summary>
+    public Good LastGood0 = Good.None, LastGood1 = Good.None;
 
     // Ferry: raft position 0 (near bank) .. 1 (far bank); Dir +1 to far, -1 to near, 0 docked.
     public double RaftPos, RaftDock;

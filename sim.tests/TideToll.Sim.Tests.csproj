@@ -30,4 +30,7 @@
     <ProjectReference Include="..\sim\TideToll.Sim.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+  </ItemGroup>
+
 </Project>

@@ -169,6 +169,11 @@ if have_godot; then
   # delivery landing; nothing changing in one frame; tools, parked cart, bell; allocation (tools/work-check.sh).
   step game-work env GODOT="$GODOT" tools/work-check.sh
   note "$(grep -o 'WORK RATES PASS' "$LOGS/game-work.log" | head -1) $(grep -o 'pairs=[0-9]* gap=[0-9.-]*m' "$LOGS/work-60.log" | head -1)"
+  # n6, the boats: a real second age sampled every frame at 60, 30 and 120 fps: steps and turns between frames, never
+  # ahead of the simulation and within the sheet's distances, no hull overlapping another or touching a bank, the quay
+  # or a lowered drawbridge, the crane's lifts adding up to the loads, allocation (tools/boats-check.sh).
+  step game-boats env GODOT="$GODOT" tools/boats-check.sh
+  note "$(grep -o 'BOATS RATES PASS' "$LOGS/game-boats.log" | head -1) $(grep -o 'step=[0-9.]*/tick turn=[0-9.]*deg/tick' "$LOGS/boats-60.log" | head -1)"
   # n7, villagers as people: pointing at a villager (pick in a crowd, no flicker, off in the modes, over the interface and
   # paused; the ring, the name tag, the card under the ledger) and bodies (lanes by direction, following distance,
   # standing spots), nothing in one frame, allocation; at 60, 30 and 120 fps (tools/people-check.sh).
@@ -223,7 +228,7 @@ if have_godot; then
     skip game-readout "no xvfb-run"
   fi
 else
-  for s in game-build game-smoke game-town game-layout game-playthrough game-river game-perf game-book game-settings game-menu game-motion game-work game-people game-trades game-save game-work-places screenshot game-ink game-readout; do
+  for s in game-build game-smoke game-town game-layout game-playthrough game-river game-perf game-book game-settings game-menu game-motion game-work game-boats game-people game-trades game-save game-work-places screenshot game-ink game-readout; do
     echo "-- $s: godot not found (run tools/setup-linux.sh or set GODOT=)"
     record "$s" FAIL 0 "godot not found"
   done

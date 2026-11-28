@@ -88,8 +88,12 @@ public partial class TownDriver : Node
     public void Advance(double seconds)
     {
         int n = (int)Math.Round(seconds * TownRules.TickHz);
-        for (int i = 0; i < n; i++) { Town.Step(); StepsRun++; }
+        for (int i = 0; i < n; i++) { Town.Step(); StepsRun++; Stepped?.Invoke(); }
     }
+
+    /// <summary>Night 6: called after every simulation step the driver runs (its frame loop and Advance; not RunBot), so
+    /// drawing that must play the same at every frame rate (the boats) can decide on the simulation's clock.</summary>
+    public event Action? Stepped;
 
     public override void _Process(double delta)
     {
@@ -111,6 +115,7 @@ public partial class TownDriver : Node
                 Town.Step();
                 _acc -= TownRules.Dt;
                 steps++;
+                Stepped?.Invoke();
             }
             _acc = Math.Min(_acc, MaxBacklogSteps * TownRules.Dt);
             StepsRun += steps;

@@ -64,7 +64,13 @@ public class TownRiverPlanTests
             foreach (var wy in rp.WaitY) if (OnLand(m, rp.CourseX[(int)wy], wy)) Fail("waiting place on land");
             for (int y = rp.FootRow + 2; y < m.Size; y++) if (OnLand(m, rp.CourseX[y], y + 0.5)) { Fail($"boats' course on land at row {y}"); break; }
             if (rp.FootRow + 1 >= rp.BerthY[0] - 1) Fail("footbridge not north of the berths");
-            if (rp.DrawRow <= rp.WaitY[^1]) Fail("drawbridge not south of the waiting places");
+            // n6 round 5 (was "the drawbridge south of the waiting places"): the waiting places are the mooring posts below
+            // the drawbridge, clear of its passage, a barge's length apart, and the landing reach's gate below them on the map.
+            if (rp.WaitY[0] < rp.DrawRow + 1.8) Fail("waiting places not south of the drawbridge's passage");
+            // (round 9, was "the posts MaxBoats - 1 a barge's length apart": one post now, post 0; the other waiting slots of an
+            // old save are post 0 too)
+            for (int k = 1; k < rp.WaitY.Length; k++) if (rp.WaitY[k] != rp.WaitY[0]) Fail("the waiting slots are not all post 0");
+            if (rp.WaitY[0] + TownRulesRiver.BoatLength[1] >= m.Size) Fail($"post 0 off the map ({rp.WaitY[0]:0.0})");
             if (rp.FerryRow >= rp.BerthY[0] - 1) Fail("ferry rope across the boats' course");
             // Reachable: from the bank node every point, with only the crossings each level allows (ford: at low water).
             var open = new bool[rp.Links.Length];

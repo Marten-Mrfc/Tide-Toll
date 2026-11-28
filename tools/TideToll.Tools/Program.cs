@@ -48,6 +48,7 @@ public static class Program
             case "people": return PeopleCommand.Run(opt);
             case "hands": return HandsCommand.Run(opt);
             case "bands": return BandsCommand.Run(opt);
+            case "harbour": return HarbourCommand.Run(opt);
             default:
                 Console.WriteLine("usage: TideToll.Tools run|bench|gate|checks [options]  (see Program.cs)");
                 return cmd is "help" or "-h" or "--help" ? 0 : 2;

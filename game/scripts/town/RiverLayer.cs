@@ -29,6 +29,7 @@ public partial class RiverLayer : Node3D
     private readonly List<Node3D> _sheep = new();
     private readonly List<Node3D> _sheepHeads = new();
     private Node3D? _raft, _lift, _tidePost, _seal;
+    private readonly System.Collections.Generic.List<Node3D> _fordStones = new();
     private float _liftLen;
     private float _sealT = 2f;
     private bool _wasSeal;
@@ -65,6 +66,7 @@ public partial class RiverLayer : Node3D
         _plan = null;
         _sheep.Clear(); _sheepHeads.Clear();
         _raft = _lift = _tidePost = _seal = null;
+        _fordStones.Clear();
         _dbBeam = _dbChains = _dbSignal = null;
         _tidePointer = _crane = _craneJib = null;
         _wasSeal = _drv.Town.HasSeal;
@@ -99,7 +101,7 @@ public partial class RiverLayer : Node3D
         _tidePost.Visible = false;
         AddChild(_tidePost);
         _craneSide = side;
-        MakeCrane(cx, half, side, craneZ);
+        // Night 6: the crane that loads stands on the quay (RiverLanding.Crane.cs); the old swinging one is not made.
         // Round n3 (RV): reeds and stones along both banks.
         AddChild(RiverBanks.Build(_drv.Town, rp));
     }
@@ -172,8 +174,9 @@ public partial class RiverLayer : Node3D
         }
         else if (p.Kind == RiverPlotKind.Landing)
         {
-            // The landing reaches out over the water: its footprint is on the bank, so let it overhang a little.
-            root = Fit(model, fw * 1.15f, fh * 1.15f, yaw, 0.95f);
+            // Night 6: the quay, the yard and the signs replace the short jetty (RiverLanding); the plot's node stays
+            // (it pops in and tests find it), empty.
+            root = new Node3D();
         }
         else root = Fit(model, fw, fh, yaw, p.Kind == RiverPlotKind.Cottage ? 0.78f : 0.88f);
         root.Name = $"RiverPlot{p.Id}";
@@ -272,12 +275,19 @@ public partial class RiverLayer : Node3D
                 var dir = (b - a) / Math.Max(0.01f, len);
                 var across = new Vector3(-dir.Z, 0, dir.X);
                 float yaw = MathF.Atan2(dir.X, dir.Z);
+                // Night 6 (boats review): no stone where the boats' lanes pass (a boat-wide gap about the river's middle),
+                // and the stones lie under the surface at high water (RiverLayer.FordStones sinks them).
+                float midX = (float)_plan!.CourseX[Math.Clamp(_plan.FordRow, 0, _plan.CourseX.Length - 1)] * Cell;
                 for (int i = 0; i <= k; i++)
                 {
                     float u = i / (float)k;
+                    var at = a.Lerp(b, u) + across * (MathF.Sin(u * MathF.PI) * 0.9f + 0.15f * MathF.Sin(i * 3.7f));
+                    if (MathF.Abs(at.X - midX) < 1.3f * Cell) continue;
+                    if (NearPile(at)) continue;   // (n6 round 10: no stepping stone on the waiting place's pile or bow)
                     var st = Fit(m, 2.2f, 2.2f, yaw + 0.25f * MathF.Sin(i * 2.3f), 1f);
-                    st.Position = a.Lerp(b, u) + across * (MathF.Sin(u * MathF.PI) * 0.9f + 0.15f * MathF.Sin(i * 3.7f));
+                    st.Position = at;
                     root.AddChild(st);
+                    _fordStones.Add(st);
                 }
                 break;
             }
@@ -320,16 +330,21 @@ public partial class RiverLayer : Node3D
             case RiverLinkKind.Drawbridge:
             {
                 string end = ModelLib.Pick("drawbridge-end", "fence-post");
-                var mid = a.Lerp(b, 0.5f);
-                var dd = (b - a).Normalized();
-                float s0 = Math.Clamp((mid - a).Length() / DbLeaf, 0.6f, 1.6f);
+                // n6 round 10 (review r9 item 6): the leaf is hinged on the bank away from the boats' line and reaches past
+                // it, so the raised leaf opens the water the hulls really use (RiverLayer.Drawbridge.cs, LeafPlan).
+                bool west = LeafPlan(l, out float leafLen);
+                var hingeAt = west ? a : b;
+                var other = west ? b : a;
+                var dd = (other - hingeAt).Normalized();
+                var split = hingeAt + dd * leafLen;
+                float s0 = Math.Clamp(leafLen / DbLeaf, 0.6f, 1.6f);
                 float dyaw = MathF.Atan2(-dd.X, -dd.Z);   // the end's ramp rises toward its -Z: toward the river
-                // Round n3 (RV): the near ramp stands behind the pier (which reaches 2 m onto the bank), turned to the bridge.
-                var ea = Fit(end, 4.6f, 4.6f, dyaw, 1f); ea.Position = a - dd * (2f * s0 + 1.1f); root.AddChild(ea);
-                var eb = Fit(end, 4.6f, 4.6f, dyaw + MathF.PI, 1f); eb.Position = b; root.AddChild(eb);
-                // The far half is fixed; the near half is the leaf, hinged at the near bank, lifted by the winch.
-                root.AddChild(Stretch(ModelLib.Pick("drawbridge-span", "footbridge-span"), mid, b, 3.6f));
-                MakeDrawbridge(root, a, mid);
+                // Round n3 (RV): the hinge's ramp stands behind the pier (which reaches 2 m onto the bank), turned to the bridge.
+                var ea = Fit(end, 4.6f, 4.6f, dyaw, 1f); ea.Position = hingeAt - dd * (2f * s0 + 1.1f); root.AddChild(ea);
+                var eb = Fit(end, 4.6f, 4.6f, dyaw + MathF.PI, 1f); eb.Position = other; root.AddChild(eb);
+                // The rest of the span is fixed; the leaf, hinged at its bank, is lifted by the winch.
+                if ((other - split).Length() > 0.4f) root.AddChild(Stretch(ModelLib.Pick("drawbridge-span", "footbridge-span"), split, other, PassWidth));
+                MakeDrawbridge(root, hingeAt, split);
                 var hut = Fit(ModelLib.Pick("keeper-hut", "cottage-01"), 3.2f, 3.2f, 0f, 1f);
                 hut.Position = a + new Vector3(0, 0, -4.5f) + (a - b).Normalized() * 3f;
                 root.AddChild(hut);
@@ -431,7 +446,9 @@ public partial class RiverLayer : Node3D
         // The drawbridge's leaf follows its angle (0 down .. 1.2 up), turning about the near bank.
         if (_lift != null)
         {
-            LiftShown = (float)t.DrawbridgeAngle;
+            // Night 6: the leaf as the boats draw it (RiverBoats.LeafTick, on the simulation's clock): never lower than
+            // the simulation's angle, and up while a drawn boat, which sails behind the simulation's, is at the bridge.
+            LiftShown = _main.Boats.LeafShown(_drv.Alpha, (float)t.DrawbridgeAngle);
             DrawbridgePose(LiftShown);
         }
         // The tide: the water's edge on the banks, eased a little so a load or a fast-forward does not jump.
@@ -440,6 +457,13 @@ public partial class RiverLayer : Node3D
         _main.Ground.Material.SetShaderParameter(TideDropS, TideDropShown);
         if (_tidePost != null) _tidePost.Visible = t.RiverPlotGiven(0);
         LandingFrame(t, TideDropShown);
+        // Night 6: the ford's stones under the surface at high water, out of it at low water (eased).
+        float sink = t.FordOpen ? 0f : -0.9f;
+        for (int i = 0; i < _fordStones.Count; i++)
+        {
+            var p = _fordStones[i].Position;
+            if (p.Y != sink) _fordStones[i].Position = new Vector3(p.X, instant ? sink : Mathf.MoveToward(p.Y, sink, dt * 0.6f), p.Z);
+        }
         // Sheep graze: heads dip and rise, each at its own pace.
         double at2 = _drv.AnimTime;
         for (int i = 0; i < _sheepHeads.Count; i++)
