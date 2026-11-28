@@ -234,7 +234,9 @@ public partial class TownHud
         bool switching = _kT >= 0;
         if (switching)
         {
-            _kT += dt;
+            // A slow frame (a rebuild of the interface takes one) delays the switch, never jumps it (BookMotion's rule);
+            // at any frame rate the game runs at, every step is under the cap and the slide's clock is the frames' own.
+            _kT += Math.Min(dt, BookMotion.MaxStep);
             _kFrames++;
             float u = Math.Clamp(_kT / RowSlide, 0, 1);
             _shopK = _kFrom + (_kTo - _kFrom) * BookMotion.Smoother(u);
