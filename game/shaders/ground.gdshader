@@ -11,6 +11,8 @@ uniform sampler2D wear_tex : filter_linear, repeat_disable;                 // R
 uniform sampler2D mask_tex : filter_nearest, repeat_disable;                // RG8 128x128: R = ford, G = crop (255 = set)
 uniform sampler2D river_tex : filter_linear, repeat_disable;                // RF 1x128: river centre x per row, metres
 uniform sampler2D pool_tex : filter_linear, repeat_disable;                 // n6 round 9: RF 1x128: the harbour pool's far (east) water edge per row, metres (0: none)
+uniform sampler2D fair_tex : filter_linear, repeat_disable;                 // n6 round 10: RGBAF 1x128: R the harbour (0..1), G and B the barge's and the rowboat's line x per row, metres (RiverWater.cs)
+uniform sampler2D bank_tex : filter_linear, repeat_disable;                 // n6 round 10: RGF 1x128: the simulation's water edges per row (west, east), metres
 uniform float pool_k = 0.0;                                                 // n6 round 9: the pool shown, 0..1 (eased in when the second age's plan comes)
 uniform sampler2D ramp_tex : source_color, filter_linear, repeat_disable;   // wear-ramp.png, u = wear
 uniform sampler2D g0 : source_color, filter_linear_mipmap, repeat_enable;   // grass
@@ -274,12 +276,25 @@ void fragment() {
 	float pe = texture(pool_tex, vec2(0.5, uv.y)).r;
 	float east = pe > 0.0 ? max(cx + half_w, mix(cx + half_w, pe, pool_k)) : cx + half_w;
 	float d = max((cx - half_w) - lp.x, lp.x - east);
+	// n6 round 10: where the boats' way needs it (the fairway, and the whole harbour) the bank stands back to the
+	// simulation's own water edge, so no hull is ever over drawn land (RiverWater.cs mirrors this)
+	vec4 fair = texture(fair_tex, vec2(0.5, uv.y));
+	vec2 bk = texture(bank_tex, vec2(0.5, uv.y)).rg;
+	float dfr = min(abs(lp.x - fair.g), abs(lp.x - fair.b)) - 1.8;
+	float dneed = max(max(bk.r - lp.x, lp.x - bk.g), min(dfr, 1000.0 - 2000.0 * fair.r));
+	d = pool_k > 0.0 ? min(d, dneed) : d;
 	float aa = fwidth(d);
 	// the water's edge with the tide; n6 round 10: as the water falls the pool drains with the river's own edge (its
 	// carved water becomes the flat between the low-water edge and the pool's bank), so low water never leaves a sliver
 	// of pool water beside a drained river
 	float d_own = abs(lp.x - cx) - half_w;
 	float dw = mix(d, max(d, d_own), smoothstep(0.0, 0.8, tide_drop)) + tide_drop;
+	// n6 round 10 (the second picture review): boats are on drawn water at every tide. The harbour (the landing stretch,
+	// the drawbridge's passage, post 0, the pool) never dries; on the open river the low-water channel always holds the
+	// fairway, 0.9 cells each side of the boats' line, inside the high-water banks (RiverWater.cs mirrors this).
+	dw = mix(dw, d, fair.r * pool_k);
+	float dfair = max(dfr, d);
+	dw = pool_k > 0.0 ? min(dw, dfair) : dw;
 	float inside = 1.0 - smoothstep(-aa, aa, dw);
 	float tflat = (1.0 - smoothstep(-aa, aa, d)) * (1.0 - inside);   // the tidal flat between edge and bank
 	float ford = mask.r;

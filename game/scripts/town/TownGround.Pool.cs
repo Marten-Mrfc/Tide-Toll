@@ -17,17 +17,31 @@ public partial class TownGround
     public const float PoolEase = 2.5f;
     private RiverPlan? _poolPlan;
     private float _poolK;
-    private static readonly StringName PoolTexS = "pool_tex", PoolKS = "pool_k";
+    private static readonly StringName PoolTexS = "pool_tex", PoolKS = "pool_k", FairTexS = "fair_tex", BankTexS = "bank_tex";
+    /// <summary>n6 round 10: where this river's water is drawn (the shader's edge, for tests and the drawing).</summary>
+    public RiverWater? Water { get; private set; }
 
     private void SetPool(RiverPlan? rp, MapData map)
     {
         var bytes = new byte[N * 4];
         var f = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
-        if (rp != null)
+        var fair = new byte[N * 16];
+        var bank = new byte[N * 8];
+        var bf = MemoryMarshal.Cast<byte, float>(bank.AsSpan());
+        var ff = MemoryMarshal.Cast<byte, float>(fair.AsSpan());
+        Water = null;
+        if (rp != null && _drv.Town is { } town && ReferenceEquals(town.RiverPlan, rp))
         {
-            var e = PoolEdges(rp, map);
-            for (int y = 0; y < N && y < e.Length; y++) f[y] = e[y];
+            Water = new RiverWater(town, rp);
+            for (int y = 0; y < N && y < Water.N; y++)
+            {
+                f[y] = Water.Pool[y];
+                ff[y * 4] = Water.Harbour[y]; ff[y * 4 + 1] = Water.LineB[y]; ff[y * 4 + 2] = Water.LineR[y];
+                bf[y * 2] = Water.SimW[y]; bf[y * 2 + 1] = Water.SimE[y];
+            }
         }
+        Material.SetShaderParameter(BankTexS, ImageTexture.CreateFromImage(Image.CreateFromData(1, N, false, Image.Format.Rgf, bank)));
+        Material.SetShaderParameter(FairTexS, ImageTexture.CreateFromImage(Image.CreateFromData(1, N, false, Image.Format.Rgbaf, fair)));
         Material.SetShaderParameter(PoolTexS, ImageTexture.CreateFromImage(Image.CreateFromData(1, N, false, Image.Format.Rf, bytes)));
     }
 

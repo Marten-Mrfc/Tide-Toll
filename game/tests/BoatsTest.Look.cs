@@ -17,7 +17,8 @@ namespace TideToll.Game.Tests;
 /// </summary>
 public partial class BoatsTest
 {
-    private long _cargoOut, _cargoSeen;
+    private long _cargoOut, _cargoSeen, _dry, _drySeen;
+    private double _worstWet = 1e9;
     private long _signWrong, _signSeen, _pileOnHull;
     private long _tipDry, _notShipped, _wakeStill, _passBlocked, _passSamples, _tipSamples;
     private double _worstTip = 1e9, _worstOpen = 1e9;
@@ -56,6 +57,29 @@ public partial class BoatsTest
                 if (room < 0) Fault(ref _tipDry, "tip", $"boat {i} ({v.Kind} {v.Phase}) {(s < 0 ? "left" : "right")} tip at ({tip.X:0.00},{tip.Y:0.00}) {room:0.00} over the bank (sweeps out {b.SweepsOut(i):0.00})");
             }
             if (lies && b.SweepsOut(i) > 0.001f) Fault(ref _notShipped, "ship", $"boat {i} ({v.Kind} {v.Phase}) sweeps out {b.SweepsOut(i):0.000}");
+            // n6 round 10 (the second picture review): the hull's footprint over drawn water at this frame's tide
+            if (Main.Ground.Water is { } water)
+            {
+                var at1 = b.Shown(i);
+                double h1 = b.ShownHeading(i), c1 = Math.Cos(h1), s1 = Math.Sin(h1);
+                double hl1 = TownRulesRiver.BoatLength[(int)v.Kind] / 2, hb1 = TownRulesRiver.BoatHalfBeam[(int)v.Kind];
+                float tide = Main.River.TideDropShown, pk = Main.Ground.PoolShown;
+                float worst = float.MinValue;
+                for (int a1 = -2; a1 <= 2; a1++)
+                    for (int q = -1; q <= 1; q += 2)
+                    {
+                        double ax = hl1 * a1 / 2.0, bx = hb1 * q;
+                        double px = at1.X + c1 * ax - s1 * bx, py = at1.Y + s1 * ax + c1 * bx;
+                        if (py < 0 || py > rp.West.Length - 1) continue;
+                        worst = Math.Max(worst, water.WaterDist((float)px * RiverWater.Cell, (float)py * RiverWater.Cell, tide, pk));
+                    }
+                if (worst > float.MinValue)
+                {
+                    _drySeen++;
+                    _worstWet = Math.Min(_worstWet, -worst);
+                    if (worst > 0f) Fault(ref _dry, "dry", $"boat {i} ({v.Kind} {v.Phase}) at ({at1.X:0.00},{at1.Y:0.00}) {worst:0.00} m over drawn land (tide drop {tide:0.00} m)");
+                }
+            }
             // the cargo inside the hold's outline
             if (b.CargoShown(i) > 0)
             {
@@ -110,10 +134,11 @@ public partial class BoatsTest
         Soft(_wakeStill == 0, $"no wake on a boat lying still ({_wakeStill} frames)");
         Soft(_passBlocked == 0, $"the leaf up and the opening over the whole hull in the bridge's rows ({_passBlocked} frames of {_passSamples})");
         Soft(_cargoOut == 0 && _cargoSeen > 0, $"every cargo piece inside the hull's across-range ({_cargoOut} frames of {_cargoSeen})");
+        Soft(_dry == 0 && _drySeen > 0, $"every hull over drawn water at every tide ({_dry} frames of {_drySeen}; most room {_worstWet:0.00} m)");
         Soft(_signWrong == 0, $"every boat lying at a waiting place has its sign showing its good and waiting ({_signWrong} of {_signSeen} frames)");
         Soft(_signSeen > 0, "the watch met a boat lying at a waiting place");
         Soft(_pileOnHull == 0, $"no hull over a mooring pile ({_pileOnHull} frames)");
         Soft(_passSamples > 0, "the watch met a hull in the drawbridge's rows");
-        GD.Print($"BOATS LOOK tips {_tipSamples} least room {_worstTip:0.000} cells; passage {_passSamples} frames, least room in the opening {_worstOpen:0.000} cells; not shipped {_notShipped}; wake lying {_wakeStill}");
+        GD.Print($"BOATS LOOK tips {_tipSamples} least room {_worstTip:0.000} cells; passage {_passSamples} frames, least room in the opening {_worstOpen:0.000} cells; hulls on drawn water {_drySeen} least {_worstWet:0.00} m; not shipped {_notShipped}; wake lying {_wakeStill}");
     }
 }
