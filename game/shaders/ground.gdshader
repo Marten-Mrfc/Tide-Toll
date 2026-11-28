@@ -267,10 +267,13 @@ void fragment() {
 
 	// river: signed distance to the bank from the per-row centre line
 	float cx = texture(river_tex, vec2(0.5, uv.y)).r;
-	float d = abs(lp.x - cx) - half_w;               // < 0 in the water
-	// n6 round 9: the harbour pool moves the far (east) bank out where the plan carved it (RiverPlan.Pool)
+	// n6 round 9: the harbour pool moves the far (east) bank out where the plan carved it (RiverPlan.Pool).
+	// n6 round 10: the distance to the nearer of the two banks (< 0 in the water), continuous across the middle: the
+	// old split at the centre line (west half from the centre, east half from the pool's edge) jumped there, which drew a
+	// ruled line down the river and wedges and slivers at low water.
 	float pe = texture(pool_tex, vec2(0.5, uv.y)).r;
-	if (lp.x > cx && pe > 0.0) d = lp.x - max(cx + half_w, mix(cx + half_w, pe, pool_k));
+	float east = pe > 0.0 ? max(cx + half_w, mix(cx + half_w, pe, pool_k)) : cx + half_w;
+	float d = max((cx - half_w) - lp.x, lp.x - east);
 	float aa = fwidth(d);
 	float dw = d + tide_drop;                        // the water's edge with the tide
 	float inside = 1.0 - smoothstep(-aa, aa, dw);
